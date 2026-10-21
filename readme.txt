@@ -103,10 +103,10 @@ Go to **Rext AI > Activity Log** to see all API activity. You can filter by leve
 
 == Screenshots ==
 
-1. Settings page with API configuration and permissions
-2. Activity log showing API requests
-3. Published content management page
-4. SEO plugin detection
+1. **Settings & API Configuration** : Real-time connection status with live post and log counters, one-click copy buttons for Site URL, API Key, and REST API endpoint.
+2. **Permissions & SEO Integration** : Granular controls over post/media capabilities, automatic detection of active SEO plugins (e.g., Yoast SEO, Rank Math), and a built-in quick start setup guide.
+3. **Activity Log & Audit Trail** : Complete logging of all incoming API requests and sync operations with status filters, expandable payload details, and CSV export.
+4. **Published Content Dashboard** : Centralized view of all articles synced from Rext AI with status filters (Published, Draft, Pending), sync timestamps, and quick edit/view actions.
 
 == Changelog ==
 
