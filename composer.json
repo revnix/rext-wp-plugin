@@ -1,0 +1,21 @@
+{
+	"name": "revnix/rext-ai-publisher",
+	"description": "Rext AI Publisher for WordPress. Composer is only used for the tests.",
+	"type": "wordpress-plugin",
+	"license": "GPL-2.0-or-later",
+	"require": {
+		"php": ">=7.4"
+	},
+	"require-dev": {
+		"phpunit/phpunit": "^9.6",
+		"yoast/phpunit-polyfills": "^2.0"
+	},
+	"config": {
+		"platform": {
+			"php": "7.4.0"
+		}
+	},
+	"scripts": {
+		"test": "phpunit"
+	}
+}

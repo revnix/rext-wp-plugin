@@ -586,3 +586,11 @@ msgstr ""
 #: admin/views/content.php:181
 msgid "Edit"
 msgstr ""
+
+#: includes/class-rext-ai-json-ld.php
+msgid "The structured data was refused, so nothing was changed."
+msgstr ""
+
+#: includes/class-rext-ai-json-ld.php
+msgid "The structured data could not be saved."
+msgstr ""

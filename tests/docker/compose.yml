@@ -1,0 +1,41 @@
+# Used by bin/test.sh. No port is published: only the tests container reaches the database.
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: wordpress_test
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysql", "-h127.0.0.1", "-uroot", "-proot", "-e", "SELECT 1", "wordpress_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  # PHPUnit's packages, the same for every PHP version (composer.json pins them to PHP 7.4).
+  composer:
+    image: composer:2
+    user: ${HOST_USER:-0:0}
+    command: install --quiet --no-interaction
+    environment:
+      COMPOSER_HOME: /tmp/composer
+    volumes:
+      - ../..:/app
+
+  tests:
+    build:
+      context: .
+      args:
+        PHP_VERSION: ${PHP_VERSION:-8.5}
+    image: rext-ai-publisher-tests:php${PHP_VERSION:-8.5}
+    user: ${HOST_USER:-0:0}
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      WP_VERSION: ${WP_VERSION:-latest}
+      WP_MULTISITE: ${WP_MULTISITE:-0}
+    volumes:
+      - ../..:/plugin
+    working_dir: /plugin

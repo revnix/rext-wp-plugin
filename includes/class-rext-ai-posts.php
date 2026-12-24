@@ -170,15 +170,42 @@ class Rext_AI_Posts {
 	/**
 	 * Update an existing post
 	 *
-	 * @param int   $post_id The post ID.
-	 * @param array $data    Post data to update.
+	 * @param int         $post_id The post ID.
+	 * @param array       $data    Post data to update.
+	 * @param string|null $json_ld The json_ld field's JSON text as sent, or null when it wasn't sent.
 	 * @return array|WP_Error Updated post data on success, WP_Error on failure.
 	 */
-	public function update_post( $post_id, $data ) {
+	public function update_post( $post_id, $data, $json_ld = null ) {
 		// Verify post exists and is a Rext AI post.
 		$post = get_post( $post_id );
 		if ( ! $post ) {
 			return new WP_Error( 'post_not_found', __( 'Post not found.', 'rext-ai-publisher' ), array( 'status' => 404 ) );
+		}
+
+		// Check json_ld before anything is written, so a refused one leaves the post as it was.
+		$article = null;
+		if ( null !== $json_ld ) {
+			// WordPress saves a revision's meta on its post, so a revision is no place to store it.
+			$article = wp_is_post_revision( $post_id )
+				? Rext_AI_JSON_LD::refuse( 'the id is a revision, not a post' )
+				: Rext_AI_JSON_LD::parse( $json_ld );
+			if ( is_wp_error( $article ) ) {
+				$error_data = $article->get_error_data();
+				Rext_AI_Logger::warning(
+					'Structured data refused',
+					array(
+						'post_id' => $post_id,
+						'reason'  => $error_data['reason'],
+					)
+				);
+				return $article;
+			}
+
+			// Sent alone, it only touches post meta. Saving the post again would change its modified
+			// date and filter its content.
+			if ( array( 'json_ld' ) === array_keys( $data ) ) {
+				return $this->save_json_ld( $post_id, $article );
+			}
 		}
 
 		// Prepare update data.
@@ -270,6 +297,13 @@ class Rext_AI_Posts {
 			$seo->update_meta( $post_id, $data['seo'] );
 		}
 
+		if ( null !== $json_ld ) {
+			$saved = Rext_AI_JSON_LD::save( $post_id, $article );
+			if ( is_wp_error( $saved ) ) {
+				return $saved;
+			}
+		}
+
 		// Update tracking.
 		$this->update_tracking( $post_id );
 
@@ -283,6 +317,33 @@ class Rext_AI_Posts {
 		);
 
 		// Return updated post data.
+		return $this->get_post( $post_id );
+	}
+
+	/**
+	 * Save a post's structured data and nothing else of the post
+	 *
+	 * @param int        $post_id The post ID.
+	 * @param array|null $article The checked Article, or null to delete the stored one.
+	 * @return array|WP_Error Post data on success, WP_Error on failure.
+	 */
+	private function save_json_ld( $post_id, $article ) {
+		$saved = Rext_AI_JSON_LD::save( $post_id, $article );
+		if ( is_wp_error( $saved ) ) {
+			return $saved;
+		}
+
+		$this->update_tracking( $post_id );
+
+		Rext_AI_Logger::info(
+			'Post updated',
+			array(
+				'post_id' => $post_id,
+				'title'   => get_the_title( $post_id ),
+				'json_ld' => null === $article ? 'deleted' : 'stored',
+			)
+		);
+
 		return $this->get_post( $post_id );
 	}
 

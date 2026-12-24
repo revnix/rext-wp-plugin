@@ -484,13 +484,15 @@ class Rext_AI_API {
 
 		return new WP_REST_Response(
 			array(
-				'success'     => true,
-				'permissions' => $permissions,
-				'seo_plugin'  => $seo ? $seo->detect_plugin() : null,
-				'features'    => array(
+				'success'         => true,
+				'permissions'     => $permissions,
+				'seo_plugin'      => $seo ? $seo->detect_plugin() : null,
+				'features'        => array(
 					'media_upload'    => true,
 					'scheduled_posts' => true,
 				),
+				// PUT /posts/{id} takes json_ld.
+				'article_json_ld' => true,
 			),
 			200
 		);
@@ -597,26 +599,41 @@ class Rext_AI_API {
 	public function handle_update_post( $request ) {
 		$post_id = intval( $request->get_param( 'id' ) );
 		$posts   = rext_ai()->posts;
-		$result  = $posts->update_post( $post_id, $request->get_json_params() );
+		$data    = $request->get_json_params();
+		$json_ld = null;
 
-		if ( is_wp_error( $result ) ) {
-			return new WP_REST_Response(
-				array(
-					'success' => false,
-					'message' => $result->get_error_message(),
-				),
-				$this->get_error_status( $result )
-			);
+		if ( is_array( $data ) && array_key_exists( 'json_ld', $data ) ) {
+			$json_ld = (string) Rext_AI_JSON_LD::get_raw_member( $request->get_body(), 'json_ld' );
 		}
 
-		return new WP_REST_Response(
-			array(
-				'success' => true,
-				'message' => __( 'Post updated successfully.', 'rext-ai-publisher' ),
-				'data'    => $result,
-			),
-			200
+		$result = $posts->update_post( $post_id, $data, $json_ld );
+
+		if ( is_wp_error( $result ) ) {
+			$response = array(
+				'success' => false,
+				'message' => $result->get_error_message(),
+			);
+
+			if ( 'json_ld_refused' === $result->get_error_code() ) {
+				$error_data         = $result->get_error_data();
+				$response['code']   = 'json_ld_refused';
+				$response['reason'] = $error_data['reason'];
+			}
+
+			return new WP_REST_Response( $response, $this->get_error_status( $result ) );
+		}
+
+		$response = array(
+			'success' => true,
+			'message' => __( 'Post updated successfully.', 'rext-ai-publisher' ),
+			'data'    => $result,
 		);
+
+		if ( null !== $json_ld ) {
+			$response['json_ld'] = 'null' === $json_ld ? 'deleted' : 'stored';
+		}
+
+		return new WP_REST_Response( $response, 200 );
 	}
 
 	/**
@@ -1032,6 +1049,7 @@ class Rext_AI_API {
 					'display_name' => $user->display_name,
 					'email'        => $user->user_email,
 					'avatar'       => get_avatar_url( $user->ID ),
+					'link'         => get_author_posts_url( $user->ID, $user->user_nicename ),
 				);
 			},
 			$users
