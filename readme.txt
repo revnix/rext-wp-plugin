@@ -4,7 +4,7 @@ Tags: ai, content, publishing, automation, seo
 Requires at least: 5.6
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -20,6 +20,7 @@ Seamlessly publish AI-generated content from Rext AI directly to your WordPress 
 * **Full Post Management** - Create, edit, and delete posts remotely
 * **Media Support** - Upload images directly or import from URLs
 * **SEO Integration** - Works with Yoast SEO, Rank Math, All in One SEO, and SEOPress
+* **Article Structured Data** - Adds the structured data Rext AI builds for a post to its page, only when no SEO or schema plugin is active
 * **Activity Logging** - Track all API activity with detailed logs
 * **Granular Permissions** - Control exactly what actions Rext AI can perform
 
@@ -110,6 +111,12 @@ Go to **Rext AI > Activity Log** to see all API activity. You can filter by leve
 
 == Changelog ==
 
+= 1.1.0 =
+* Rext AI can send an article's structured data (JSON-LD) with a post update. The plugin checks it against a fixed list of fields, stores it with the post and prints it in the head of that post's own page
+* Nothing is printed for a private, scheduled or password-protected post, or while Yoast SEO, Rank Math, All in One SEO, SEOPress, The SEO Framework, Slim SEO, Schema & Structured Data for WP or Schema Pro is active
+* The API reports that this is supported, and lists the address of each author's page
+* Added automated tests for developers
+
 = 1.0.0 =
 * Initial release
 * Full REST API for content management
@@ -120,8 +127,34 @@ Go to **Rext AI > Activity Log** to see all API activity. You can filter by leve
 
 == Upgrade Notice ==
 
+= 1.1.0 =
+Adds an article's structured data to its page when no SEO or schema plugin is active.
+
 = 1.0.0 =
 Initial release of Rext AI Publisher.
+
+== Development ==
+
+The tests use WordPress's own PHPUnit test suite. With Docker running, this is all it takes:
+
+`bin/test.sh`
+
+It starts its own database, downloads WordPress and the test suite into `.wp-tests`, runs the tests and removes its containers. Name a PHP and a WordPress version to test others, and set `WP_MULTISITE=1` for a network of sites:
+
+`bin/test.sh 7.4 5.6`
+`WP_MULTISITE=1 bin/test.sh 8.5 latest`
+
+Anything after the two versions goes to PHPUnit, such as `--filter json_ld`. Delete `.wp-tests` to download a newer WordPress.
+
+Without Docker, with PHP, Composer and a MySQL server (the database named here is emptied by the tests):
+
+`composer install`
+`bin/install-wp-tests.sh wordpress_test root root localhost latest`
+`vendor/bin/phpunit`
+
+The tests and their tools are marked in `.gitattributes` to stay out of a release, so build the zip with git:
+
+`git archive --format=zip --prefix=rext-ai-publisher/ --output=rext-ai-publisher.zip HEAD`
 
 == Privacy Policy ==
 

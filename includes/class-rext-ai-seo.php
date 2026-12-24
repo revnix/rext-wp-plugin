@@ -84,6 +84,50 @@ class Rext_AI_SEO {
 	);
 
 	/**
+	 * Plugins that print their own structured data for a post
+	 *
+	 * Each by its main files (free and paid editions) and by constants it defines when it loads,
+	 * which also find a copy in a renamed folder or among the must-use plugins.
+	 *
+	 * @var array
+	 */
+	private $schema_plugins = array(
+		'Yoast SEO'                       => array(
+			'files'     => array( 'wordpress-seo/wp-seo.php', 'wordpress-seo-premium/wp-seo-premium.php' ),
+			'constants' => array( 'WPSEO_VERSION' ),
+		),
+		'Rank Math'                       => array(
+			'files'     => array( 'seo-by-rank-math/rank-math.php', 'seo-by-rank-math-pro/rank-math-pro.php' ),
+			'constants' => array( 'RANK_MATH_VERSION' ),
+		),
+		'All in One SEO'                  => array(
+			'files'     => array( 'all-in-one-seo-pack/all_in_one_seo_pack.php', 'all-in-one-seo-pack-pro/all_in_one_seo_pack.php' ),
+			'constants' => array( 'AIOSEO_FILE', 'AIOSEO_VERSION' ),
+		),
+		'SEOPress'                        => array(
+			'files'     => array( 'wp-seopress/seopress.php', 'wp-seopress-pro/seopress-pro.php' ),
+			'constants' => array( 'SEOPRESS_VERSION', 'SEOPRESS_PRO_VERSION' ),
+		),
+		'The SEO Framework'               => array(
+			'files'     => array( 'autodescription/autodescription.php' ),
+			'constants' => array( 'THE_SEO_FRAMEWORK_VERSION' ),
+		),
+		// Slim SEO Pro runs without the free plugin; Slim SEO Schema is its schema part sold alone.
+		'Slim SEO'                        => array(
+			'files'     => array( 'slim-seo/slim-seo.php', 'slim-seo-pro/slim-seo-pro.php', 'slim-seo-schema/slim-seo-schema.php' ),
+			'constants' => array( 'SLIM_SEO_VER', 'SLIM_SEO_PRO_VER', 'SLIM_SEO_SCHEMA_VER' ),
+		),
+		'Schema & Structured Data for WP' => array(
+			'files'     => array( 'schema-and-structured-data-for-wp/structured-data-for-wp.php' ),
+			'constants' => array( 'SASWP_VERSION' ),
+		),
+		'Schema Pro'                      => array(
+			'files'     => array( 'wp-schema-pro/wp-schema-pro.php' ),
+			'constants' => array( 'BSF_AIOSRS_PRO_VER' ),
+		),
+	);
+
+	/**
 	 * Detected plugin key
 	 *
 	 * @var string|null
@@ -135,6 +179,23 @@ class Rext_AI_SEO {
 
 		$this->detected_plugin = null;
 		return null;
+	}
+
+	/**
+	 * Check if a plugin that prints its own structured data is active, on this site or network-wide
+	 *
+	 * Wider than detect_plugin(), which only names the plugins whose fields Rext AI can fill in.
+	 *
+	 * @return bool True if one is active.
+	 */
+	public function has_schema_plugin() {
+		foreach ( $this->schema_plugins as $plugin ) {
+			if ( array_filter( $plugin['constants'], 'defined' ) || array_filter( $plugin['files'], array( $this, 'is_plugin_active' ) ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
