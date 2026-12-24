@@ -594,3 +594,37 @@ msgstr ""
 #: includes/class-rext-ai-json-ld.php
 msgid "The structured data could not be saved."
 msgstr ""
+
+#: admin/views/settings.php
+msgid "Allow Rext AI to save pages"
+msgstr ""
+
+#: includes/class-rext-ai-auth.php
+msgid "This site does not allow Rext AI to save pages. An administrator can turn on \"Allow Rext AI to save pages\" in the Rext AI settings."
+msgstr ""
+
+#: includes/class-rext-ai-pages.php
+msgid "Page not found."
+msgstr ""
+
+#: includes/class-rext-ai-pages.php
+msgid "Page title is required."
+msgstr ""
+
+#: includes/class-rext-ai-pages.php
+msgid "The Rext AI content ID is required."
+msgstr ""
+
+#. translators: %s: name of a field in the API request
+#: includes/class-rext-ai-pages.php
+msgid "The %s field is not valid."
+msgstr ""
+
+#: includes/class-rext-ai-pages.php
+msgid "The page could not be saved, so nothing was added to the site. The activity log says why."
+msgstr ""
+
+#. translators: %d: page ID
+#: includes/class-rext-ai-pages.php
+msgid "The page could not be saved, and its unfinished draft (ID %d) could not be removed. The activity log says why."
+msgstr ""

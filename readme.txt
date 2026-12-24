@@ -4,7 +4,7 @@ Tags: ai, content, publishing, automation, seo
 Requires at least: 5.6
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -18,6 +18,7 @@ Seamlessly publish AI-generated content from Rext AI directly to your WordPress 
 
 * **Secure API Integration** - Industry-standard authentication with auto-generated API keys
 * **Full Post Management** - Create, edit, and delete posts remotely
+* **Draft Pages** - Save pages as drafts for you to check and publish yourself, only when you allow it
 * **Media Support** - Upload images directly or import from URLs
 * **SEO Integration** - Works with Yoast SEO, Rank Math, All in One SEO, and SEOPress
 * **Article Structured Data** - Adds the structured data Rext AI builds for a post to its page, only when no SEO or schema plugin is active
@@ -41,6 +42,7 @@ The plugin provides a comprehensive REST API for content management:
 
 * **Connection** - Verify and manage the integration
 * **Posts** - Create, read, update, and delete posts
+* **Pages** - Create a page as a draft and read its status
 * **Media** - Upload files and sideload from URLs
 * **Taxonomies** - Manage categories, tags, and authors
 * **SEO** - Get and update SEO metadata
@@ -89,6 +91,10 @@ While not strictly required, we strongly recommend using HTTPS for secure API co
 
 Yes! The Permissions section in settings lets you enable or disable specific actions like creating posts, editing posts, uploading media, and managing taxonomies.
 
+= Can Rext AI add pages to my site? =
+
+Only if you turn on "Allow Rext AI to save pages" in the Permissions section. It is off by default. Every page Rext AI creates is saved as a draft, so you check it and publish it yourself in WordPress.
+
 = Is my data secure? =
 
 Yes. The plugin uses:
@@ -111,6 +117,11 @@ Go to **Rext AI > Activity Log** to see all API activity. You can filter by leve
 
 == Changelog ==
 
+= 1.2.0 =
+* Rext AI can save a page to your site as a draft, with its featured image and SEO fields. It can't create a page that is live
+* New permission "Allow Rext AI to save pages", off by default. While it is off, Rext AI can neither create a page nor update one through the posts API. Posts work as before
+* The API reports that pages are supported and whether the site allows them, and gives a page's status and address
+
 = 1.1.0 =
 * Rext AI can send an article's structured data (JSON-LD) with a post update. The plugin checks it against a fixed list of fields, stores it with the post and prints it in the head of that post's own page
 * Nothing is printed for a private, scheduled or password-protected post, or while Yoast SEO, Rank Math, All in One SEO, SEOPress, The SEO Framework, Slim SEO, Schema & Structured Data for WP or Schema Pro is active
@@ -126,6 +137,9 @@ Go to **Rext AI > Activity Log** to see all API activity. You can filter by leve
 * Granular permission controls
 
 == Upgrade Notice ==
+
+= 1.2.0 =
+Adds draft pages, off until you turn on "Allow Rext AI to save pages".
 
 = 1.1.0 =
 Adds an article's structured data to its page when no SEO or schema plugin is active.

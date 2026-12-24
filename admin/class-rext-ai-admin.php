@@ -165,6 +165,7 @@ class Rext_AI_Admin {
 					'upload_media'      => true,
 					'manage_categories' => true,
 					'manage_tags'       => true,
+					'create_pages'      => false,
 				),
 			)
 		);
@@ -184,6 +185,7 @@ class Rext_AI_Admin {
 			'upload_media'      => false,
 			'manage_categories' => false,
 			'manage_tags'       => false,
+			'create_pages'      => false,
 		);
 
 		$sanitized = array();
