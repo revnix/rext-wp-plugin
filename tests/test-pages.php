@@ -340,22 +340,52 @@ class Test_Rext_AI_Pages extends Rext_AI_Test_Case {
 		$this->assertStringContainsString( 'AIOSEO posts table not found', wp_json_encode( $logs ) );
 	}
 
+	public function test_an_seo_field_that_is_not_stored_leaves_no_page() {
+		$this->activate( 'wordpress-seo/wp-seo.php' );
+		$this->refuse_meta( '_yoast_wpseo_title' );
+
+		$this->assert_not_created( $this->page(), 500, 'page_not_saved' );
+	}
+
+	public function test_seo_values_a_plugin_leaves_out_or_changes_are_no_failure() {
+		$this->activate( 'wordpress-seo/wp-seo.php' );
+		// Yoast SEO doesn't store a value that is its default.
+		$this->refuse_meta( '_yoast_wpseo_meta-robots-noindex' );
+		add_filter( 'sanitize_post_meta__yoast_wpseo_title', 'strtoupper' );
+
+		$page = $this->create(
+			array(
+				'seo' => array(
+					'meta_title'     => 'House rewiring',
+					'robots_noindex' => '0',
+					'canonical_url'  => '',
+				),
+			)
+		);
+
+		$this->assertSame( 'HOUSE REWIRING', get_post_meta( $page->ID, '_yoast_wpseo_title', true ) );
+	}
+
 	public function test_a_failing_image_leaves_no_page() {
-		add_filter( 'update_post_metadata', array( $this, 'refuse_thumbnail' ), 10, 3 );
+		$this->refuse_meta( '_thumbnail_id' );
 
 		$this->assert_not_created( $this->page( array( 'featured_media' => $this->image() ) ), 500, 'page_not_saved' );
 	}
 
 	/**
-	 * Refuse to save a featured image.
+	 * Make WordPress fail to save one meta key.
 	 *
-	 * @param null|bool $check    Whether to save.
-	 * @param int       $post_id  Post ID.
-	 * @param string    $meta_key Meta key.
-	 * @return null|bool
+	 * @param string $key Meta key.
 	 */
-	public function refuse_thumbnail( $check, $post_id, $meta_key ) {
-		return '_thumbnail_id' === $meta_key ? false : $check;
+	private function refuse_meta( $key ) {
+		add_filter(
+			'update_post_metadata',
+			function ( $check, $post_id, $meta_key ) use ( $key ) {
+				return $key === $meta_key ? false : $check;
+			},
+			10,
+			3
+		);
 	}
 
 	public function test_a_page_another_plugin_publishes_or_strips_of_its_content_id_is_removed() {
@@ -381,11 +411,17 @@ class Test_Rext_AI_Pages extends Rext_AI_Test_Case {
 		$crash   = function () {
 			throw new Error( 'Call to a member function on null in /srv/site/wp-content/plugins/other.php' );
 		};
-		add_action( 'save_post_page', $crash );
 
-		$answer = $this->assert_not_created( $this->page(), 500, 'page_not_saved' );
+		// In the order WordPress runs them, from before the first of the page's meta is written.
+		foreach ( array( 'update_post_metadata', 'add_post_metadata', 'added_post_meta', 'transition_post_status', 'save_post_page', 'wp_insert_post' ) as $hook ) {
+			add_filter( $hook, $crash );
+			$answer = $this->assert_not_created( $this->page(), 500, 'page_not_saved' );
+			remove_filter( $hook, $crash );
 
-		$this->assertStringNotContainsString( '/srv/site', $answer['message'] );
+			$this->assertStringContainsString( 'nothing was added', $answer['message'], $hook );
+			$this->assertStringNotContainsString( '/srv/site', $answer['message'] );
+		}
+
 		$this->assertSame( 'draft', get_post_status( $earlier->ID ) );
 	}
 

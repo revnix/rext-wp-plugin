@@ -43,14 +43,15 @@ class Rext_AI_Pages {
 
 		$page_id = 0;
 
-		// Learns the new page's id before other plugins' save hooks run, in case one of them fails.
-		$note_id = function ( $new_status, $old_status, $post ) use ( &$page_id, $fields ) {
-			if ( ! $page_id && 'new' === $old_status && 'page' === $post->post_type
-				&& get_post_meta( $post->ID, self::CONTENT_ID_META, true ) === $fields['content_id'] ) {
-				$page_id = $post->ID;
+		// Learns the new page's id as its content id, the first of its meta, is written: before other
+		// plugins' meta and save hooks run, in case one of them fails.
+		$note_id = function ( $check, $post_id, $meta_key, $meta_value ) use ( &$page_id, $fields ) {
+			if ( ! $page_id && self::CONTENT_ID_META === $meta_key && $fields['content_id'] === $meta_value ) {
+				$page_id = $post_id;
 			}
+			return $check;
 		};
-		add_action( 'transition_post_status', $note_id, PHP_INT_MIN, 3 );
+		add_filter( 'update_post_metadata', $note_id, PHP_INT_MIN, 4 );
 
 		try {
 			// WordPress removes one level of slashes from what it is given.
@@ -80,7 +81,7 @@ class Rext_AI_Pages {
 		} catch ( Throwable $error ) {
 			$result = new WP_Error( 'exception', $error->getMessage() );
 		} finally {
-			remove_action( 'transition_post_status', $note_id, PHP_INT_MIN );
+			remove_filter( 'update_post_metadata', $note_id, PHP_INT_MIN );
 		}
 
 		if ( is_wp_error( $result ) ) {
@@ -212,10 +213,8 @@ class Rext_AI_Pages {
 		}
 
 		if ( $fields['seo'] ) {
-			$seo = rext_ai()->seo->update_meta( $page_id, $fields['seo'] );
-
-			// A site without a supported SEO plugin has nowhere to keep them, as with a post.
-			if ( is_wp_error( $seo ) && 'no_seo_plugin' !== $seo->get_error_code() ) {
+			$seo = $this->save_seo( $page_id, $fields['seo'] );
+			if ( is_wp_error( $seo ) ) {
 				return $seo;
 			}
 		}
@@ -227,6 +226,33 @@ class Rext_AI_Pages {
 		}
 		if ( get_post_meta( $page_id, self::CONTENT_ID_META, true ) !== $fields['content_id'] ) {
 			return new WP_Error( 'content_id_not_stored', 'The content ID was not stored.' );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Set a new page's SEO fields, and check that they were stored
+	 *
+	 * @param int   $page_id The page ID.
+	 * @param array $fields  SEO fields.
+	 * @return true|WP_Error
+	 */
+	private function save_seo( $page_id, $fields ) {
+		$seo   = rext_ai()->seo;
+		$saved = $seo->update_meta( $page_id, $fields );
+		if ( is_wp_error( $saved ) ) {
+			// A site without a supported SEO plugin has nowhere to keep them, as with a post.
+			return 'no_seo_plugin' === $saved->get_error_code() ? true : $saved;
+		}
+
+		// update_meta() doesn't say when a write fails. Only a missing value counts as one: an SEO plugin
+		// may store a value in its own form.
+		$stored = $seo->get_meta( $page_id );
+		foreach ( $saved['updated'] as $name => $value ) {
+			if ( ! empty( $value ) && empty( $stored['data'][ $name ] ) ) {
+				return new WP_Error( 'seo_not_stored', 'The SEO field ' . $name . ' was not stored.' );
+			}
 		}
 
 		return true;
