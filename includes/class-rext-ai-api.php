@@ -51,6 +51,9 @@ class Rext_AI_API {
 		// Post endpoints.
 		$this->register_post_routes();
 
+		// Page endpoints.
+		$this->register_page_routes();
+
 		// Media endpoints.
 		$this->register_media_routes();
 
@@ -201,6 +204,33 @@ class Rext_AI_API {
 						},
 					),
 				),
+			)
+		);
+	}
+
+	/**
+	 * Register page routes
+	 */
+	private function register_page_routes() {
+		// POST /pages - Create a draft page.
+		register_rest_route(
+			$this->namespace,
+			'/pages',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'handle_create_page' ),
+				'permission_callback' => $this->auth->permission_callback( 'create_pages' ),
+			)
+		);
+
+		// GET /pages/{id} - Get a page's status and address.
+		register_rest_route(
+			$this->namespace,
+			'/pages/(?P<id>\d+)',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'handle_get_page' ),
+				'permission_callback' => $this->auth->auth_callback(),
 			)
 		);
 	}
@@ -479,8 +509,11 @@ class Rext_AI_API {
 	 * @return WP_REST_Response
 	 */
 	public function handle_capabilities( $request ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter
-		$permissions = get_option( 'rext_ai_permissions', array() );
+		$permissions = (array) get_option( 'rext_ai_permissions', array() );
 		$seo         = rext_ai()->seo;
+
+		// A site that updated from before 1.2.0 has no value stored, which means off.
+		$permissions['create_pages'] = $this->auth->has_permission( 'create_pages' );
 
 		return new WP_REST_Response(
 			array(
@@ -490,6 +523,7 @@ class Rext_AI_API {
 				'features'        => array(
 					'media_upload'    => true,
 					'scheduled_posts' => true,
+					'pages'           => true,
 				),
 				// PUT /posts/{id} takes json_ld.
 				'article_json_ld' => true,
@@ -618,6 +652,8 @@ class Rext_AI_API {
 				$error_data         = $result->get_error_data();
 				$response['code']   = 'json_ld_refused';
 				$response['reason'] = $error_data['reason'];
+			} elseif ( 'pages_not_allowed' === $result->get_error_code() ) {
+				$response['code'] = 'pages_not_allowed';
 			}
 
 			return new WP_REST_Response( $response, $this->get_error_status( $result ) );
@@ -665,6 +701,53 @@ class Rext_AI_API {
 			),
 			200
 		);
+	}
+
+	// ========== Page Handlers ==========
+
+	/**
+	 * Handle create page request
+	 *
+	 * @param WP_REST_Request $request The request object.
+	 * @return WP_REST_Response
+	 */
+	public function handle_create_page( $request ) {
+		return $this->page_response( rext_ai()->pages->create_page( $request->get_json_params() ), 201 );
+	}
+
+	/**
+	 * Handle get page request
+	 *
+	 * @param WP_REST_Request $request The request object.
+	 * @return WP_REST_Response
+	 */
+	public function handle_get_page( $request ) {
+		// From the address itself: get_param() would let an id in the query or the body replace it.
+		$url_params = $request->get_url_params();
+
+		return $this->page_response( rext_ai()->pages->get_page( intval( $url_params['id'] ) ), 200 );
+	}
+
+	/**
+	 * Build a page route's answer, with the page's fields at its top level
+	 *
+	 * @param array|WP_Error $result Page data or an error.
+	 * @param int            $status HTTP status of a success.
+	 * @return WP_REST_Response
+	 */
+	private function page_response( $result, $status ) {
+		if ( is_wp_error( $result ) ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'message' => $result->get_error_message(),
+					'code'    => $result->get_error_code(),
+				),
+				$this->get_error_status( $result )
+			);
+		}
+
+		return new WP_REST_Response( array_merge( array( 'success' => true ), $result ), $status );
 	}
 
 	// ========== Media Handlers ==========

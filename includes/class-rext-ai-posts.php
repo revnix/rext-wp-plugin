@@ -182,6 +182,20 @@ class Rext_AI_Posts {
 			return new WP_Error( 'post_not_found', __( 'Post not found.', 'rext-ai-publisher' ), array( 'status' => 404 ) );
 		}
 
+		// This route takes any post type's id. A page needs the site's leave, and what is written to a
+		// revision's meta lands on its page.
+		$revision_of = wp_is_post_revision( $post_id );
+		if ( 'page' === get_post_type( $revision_of ? $revision_of : $post_id ) && ! rext_ai()->auth->has_permission( 'create_pages' ) ) {
+			Rext_AI_Logger::warning(
+				'Permission denied',
+				array(
+					'permission' => 'create_pages',
+					'post_id'    => $post_id,
+				)
+			);
+			return rext_ai()->auth->pages_not_allowed();
+		}
+
 		// Check json_ld before anything is written, so a refused one leaves the post as it was.
 		$article = null;
 		if ( null !== $json_ld ) {
@@ -530,7 +544,15 @@ class Rext_AI_Posts {
 			}
 		}
 
-		// Default to first admin.
+		return $this->get_default_author();
+	}
+
+	/**
+	 * Get the author of what is sent without one: the first administrator
+	 *
+	 * @return int Author user ID.
+	 */
+	public function get_default_author() {
 		$admins = get_users(
 			array(
 				'role'    => 'administrator',

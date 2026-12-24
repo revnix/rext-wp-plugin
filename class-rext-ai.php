@@ -3,7 +3,7 @@
  * Plugin Name: Rext AI Publisher
  * Plugin URI: https://rext.ai
  * Description: Seamlessly publish content from Rext AI directly to your WordPress site. Supports all major SEO plugins.
- * Version: 1.1.0
+ * Version: 1.2.0
  * Author: Rext AI Team
  * Author URI: https://wpgrit.com
  * License: GPL v2 or later
@@ -22,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Plugin constants.
-define( 'REXT_AI_VERSION', '1.1.0' );
+define( 'REXT_AI_VERSION', '1.2.0' );
 define( 'REXT_AI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'REXT_AI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'REXT_AI_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
@@ -71,6 +71,13 @@ final class Rext_AI {
 	 * @var Rext_AI_Posts|null
 	 */
 	public $posts;
+
+	/**
+	 * Pages component.
+	 *
+	 * @var Rext_AI_Pages|null
+	 */
+	public $pages;
 
 	/**
 	 * Media component.
@@ -182,6 +189,7 @@ final class Rext_AI {
 		require_once REXT_AI_PLUGIN_DIR . 'includes/class-rext-ai-auth.php';
 		require_once REXT_AI_PLUGIN_DIR . 'includes/class-rext-ai-api.php';
 		require_once REXT_AI_PLUGIN_DIR . 'includes/class-rext-ai-posts.php';
+		require_once REXT_AI_PLUGIN_DIR . 'includes/class-rext-ai-pages.php';
 		require_once REXT_AI_PLUGIN_DIR . 'includes/class-rext-ai-media.php';
 		require_once REXT_AI_PLUGIN_DIR . 'includes/class-rext-ai-seo.php';
 		require_once REXT_AI_PLUGIN_DIR . 'includes/class-rext-ai-json-ld.php';
@@ -215,6 +223,7 @@ final class Rext_AI {
 		$this->auth    = new Rext_AI_Auth();
 		$this->api     = new Rext_AI_API();
 		$this->posts   = new Rext_AI_Posts();
+		$this->pages   = new Rext_AI_Pages();
 		$this->media   = new Rext_AI_Media();
 		$this->seo     = new Rext_AI_SEO();
 		$this->json_ld = new Rext_AI_JSON_LD();
@@ -257,6 +266,7 @@ final class Rext_AI {
 				'upload_media'      => true,
 				'manage_categories' => true,
 				'manage_tags'       => true,
+				'create_pages'      => false,
 			),
 		);
 
