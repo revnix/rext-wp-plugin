@@ -4,7 +4,7 @@ Tags: ai, content, publishing, automation, seo
 Requires at least: 5.6
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -111,6 +111,12 @@ Go to **Rext AI > Activity Log** to see all API activity. You can filter by leve
 
 == Changelog ==
 
+= 1.2.0 =
+* Rext AI can change the author of a post it updates, to a user of your site who can write posts. A post keeps its author when Rext AI names none, or one your site doesn't have
+* Rext AI can take the categories away from a post it updates. WordPress then files the post under your default category
+* An update that changes only a post's author, categories, tags, image or SEO fields leaves its text, date, status and slug exactly as they are
+* The API reports that changing the author and taking the categories away are supported
+
 = 1.1.0 =
 * Rext AI can send an article's structured data (JSON-LD) with a post update. The plugin checks it against a fixed list of fields, stores it with the post and prints it in the head of that post's own page
 * Nothing is printed for a private, scheduled or password-protected post, or while Yoast SEO, Rank Math, All in One SEO, SEOPress, The SEO Framework, Slim SEO, Schema & Structured Data for WP or Schema Pro is active
@@ -126,6 +132,9 @@ Go to **Rext AI > Activity Log** to see all API activity. You can filter by leve
 * Granular permission controls
 
 == Upgrade Notice ==
+
+= 1.2.0 =
+Lets Rext AI change the author of a post it updates, and take its categories away.
 
 = 1.1.0 =
 Adds an article's structured data to its page when no SEO or schema plugin is active.

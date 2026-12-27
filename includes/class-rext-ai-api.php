@@ -484,15 +484,19 @@ class Rext_AI_API {
 
 		return new WP_REST_Response(
 			array(
-				'success'         => true,
-				'permissions'     => $permissions,
-				'seo_plugin'      => $seo ? $seo->detect_plugin() : null,
-				'features'        => array(
+				'success'                  => true,
+				'permissions'              => $permissions,
+				'seo_plugin'               => $seo ? $seo->detect_plugin() : null,
+				'features'                 => array(
 					'media_upload'    => true,
 					'scheduled_posts' => true,
 				),
 				// PUT /posts/{id} takes json_ld.
-				'article_json_ld' => true,
+				'article_json_ld'          => true,
+				// PUT /posts/{id} takes update_author, a user ID, and makes that user the post's author.
+				'update_author'            => true,
+				// PUT /posts/{id} with an empty categories list takes the post's categories away.
+				'update_clears_categories' => true,
 			),
 			200
 		);
