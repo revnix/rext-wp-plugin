@@ -260,9 +260,9 @@ class Rext_AI_Pages {
 	/**
 	 * Read when a page was last saved, and its version
 	 *
-	 * The version is made of what an update can write over: the title, text, slug, featured image, search
-	 * title, search description and focus keyword, as they are stored. A save that changes none of them
-	 * leaves it. Only its being the same or another means something.
+	 * The version is made of what an update can write over: the title, text, slug, featured image and
+	 * every SEO field, as they are stored. A save that changes none of them leaves it. Only its being
+	 * the same or another means something.
 	 *
 	 * @param int $page_id The page ID.
 	 * @return array The modified_gmt, in the form of WordPress's own API, and the version.
@@ -279,8 +279,13 @@ class Rext_AI_Pages {
 		}
 
 		$parts = array( $page->post_title, $page->post_content, $page->post_name, (string) get_post_thumbnail_id( $page_id ) );
-		foreach ( array( 'meta_title', 'meta_description', 'focus_keyword' ) as $name ) {
+		foreach ( array( 'meta_title', 'meta_description', 'focus_keyword', 'canonical_url' ) as $name ) {
 			$parts[] = (string) ( $seo['data'][ $name ] ?? '' );
+		}
+		foreach ( array( 'robots', 'robots_noindex', 'robots_nofollow' ) as $name ) {
+			$value = $seo['data'][ $name ] ?? '';
+			// What an SEO plugin stores for "nothing chosen" when somebody only saves the page.
+			$parts[] = in_array( $value, array( '0', 'index', 'index, follow' ), true ) ? '' : (string) $value;
 		}
 
 		return array(

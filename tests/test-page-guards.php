@@ -519,6 +519,9 @@ class Test_Rext_AI_Page_Guards extends Rext_AI_Test_Case {
 			'the search title'       => array( $meta( '_yoast_wpseo_title' ) ),
 			'the search description' => array( $meta( '_yoast_wpseo_metadesc' ) ),
 			'the focus keyword'      => array( $meta( '_yoast_wpseo_focuskw' ) ),
+			'the canonical address'  => array( $meta( '_yoast_wpseo_canonical' ) ),
+			'noindex'                => array( $meta( '_yoast_wpseo_meta-robots-noindex' ) ),
+			'nofollow'               => array( $meta( '_yoast_wpseo_meta-robots-nofollow' ) ),
 			'by another request'     => array(
 				function ( $id ) {
 					global $wpdb;
@@ -613,11 +616,21 @@ class Test_Rext_AI_Page_Guards extends Rext_AI_Test_Case {
 	 */
 	public function test_with_each_seo_plugin_a_write_answers_the_version_the_next_read_gives( $file ) {
 		update_option( 'active_plugins', array_filter( array( $file ) ) );
-		$seo = function ( $text ) {
-			return array(
+		// Yoast SEO and SEOPress keep each robots setting by itself, the others a list of words.
+		$apart = in_array( $file, array( 'wordpress-seo/wp-seo.php', 'wp-seopress/seopress.php' ), true );
+		$seo   = function ( $text ) use ( $apart ) {
+			$robots = $apart
+				? array(
+					'robots_noindex'  => 'one' === $text ? '' : '1',
+					'robots_nofollow' => 'one' === $text ? '' : '1',
+				)
+				: array( 'robots' => 'one' === $text ? 'noindex' : 'noindex, nofollow' );
+
+			return $robots + array(
 				'meta_title'       => 'Title & "' . $text . '" \\d',
 				'meta_description' => 'Description <b>' . $text . "</b>\n more",
 				'focus_keyword'    => 'keyword ' . $text,
+				'canonical_url'    => 'https://example.org/' . $text . '?a=1&b=2',
 			);
 		};
 
@@ -626,7 +639,7 @@ class Test_Rext_AI_Page_Guards extends Rext_AI_Test_Case {
 		$this->assertSame( $created['version'], $this->version( $id ) );
 
 		$version = $created['version'];
-		foreach ( array( 'meta_title', 'meta_description', 'focus_keyword' ) as $name ) {
+		foreach ( array_keys( $seo( 'two' ) ) as $name ) {
 			$updated = $this->call(
 				'PUT',
 				'/pages/' . $id,
@@ -638,10 +651,43 @@ class Test_Rext_AI_Page_Guards extends Rext_AI_Test_Case {
 			);
 			$this->assertSame( 200, $updated->get_status() );
 			$this->assertSame( $updated->get_data()['version'], $this->version( $id ), $name );
-			// Each of the three is in it, where there is a plugin to keep them.
+			// Each is in it, where there is a plugin to keep them.
 			$this->assertSame( null === $file, $version === $updated->get_data()['version'], $name );
 			$version = $updated->get_data()['version'];
 		}
+	}
+
+	/**
+	 * What each SEO plugin stores for robots when nobody chose anything, and when somebody did.
+	 *
+	 * @return array[]
+	 */
+	public function data_robots() {
+		return array(
+			'Yoast SEO' => array( 'wordpress-seo/wp-seo.php', '_yoast_wpseo_meta-robots-noindex', '0', '1' ),
+			'Rank Math' => array( 'seo-by-rank-math/rank-math.php', 'rank_math_robots', array( 'index' ), array( 'noindex' ) ),
+			'SEOPress'  => array( 'wp-seopress/seopress.php', '_seopress_robots_index', '', 'yes' ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_robots
+	 *
+	 * @param string $file    The plugin's main file.
+	 * @param string $key     The meta key.
+	 * @param mixed  $nothing What a save without a choice stores.
+	 * @param mixed  $chosen  What somebody's "keep it out of search engines" stores.
+	 */
+	public function test_robots_count_once_somebody_chose_them( $file, $key, $nothing, $chosen ) {
+		update_option( 'active_plugins', array( $file ) );
+		$id   = $this->own_page();
+		$read = $this->version( $id );
+
+		update_post_meta( $id, $key, $nothing );
+		$this->assertSame( $read, $this->version( $id ) );
+
+		update_post_meta( $id, $key, $chosen );
+		$this->assert_refused( $this->update_if( $id, $read ), 'PUT', 'page_changed' );
 	}
 
 	/**
