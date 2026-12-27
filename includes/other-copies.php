@@ -25,7 +25,7 @@ return ( static function ( $file ) {
 
 	// The active copies, in the order WordPress loads them.
 	$active = array_merge( $network, (array) get_option( 'active_plugins', array() ) );
-	$active = array_values( array_unique( preg_grep( '#^[^/]+/class-rext-ai\.php$#', $active ) ) );
+	$active = array_values( preg_grep( '#^[^/]+/class-rext-ai\.php$#', $active ) );
 	$place  = array_search( $this_copy, $active, true );
 
 	if ( defined( 'REXT_AI_VERSION' ) ) {
@@ -61,7 +61,7 @@ return ( static function ( $file ) {
 
 	if ( $stays ) {
 		require_once ABSPATH . 'wp-admin/includes/plugin.php';
-		deactivate_plugins( $others, true, $for_network ? null : false );
+		deactivate_plugins( $others, true );
 
 		// This copy runs from the next request on. At once only when WordPress has yet to read the site's list.
 		return $running || ! in_array( $this_copy, $network, true ) || (bool) array_intersect( $others, $network );
@@ -74,6 +74,11 @@ return ( static function ( $file ) {
 				esc_html__( 'Rext AI Publisher %1$s is already active, from the folder "%2$s". Only one copy can be active. To use this one, deactivate that one first.', 'rext-ai-publisher' ),
 				esc_html( REXT_AI_VERSION ),
 				esc_html( dirname( $others[0] ) )
+			),
+			'',
+			array(
+				'response'  => 200, // Some hosts show a page of their own instead of a 500.
+				'back_link' => true,
 			)
 		);
 	}

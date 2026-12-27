@@ -277,14 +277,15 @@ class Test_Rext_AI_Other_Copies extends WP_UnitTestCase {
 		foreach ( array( 'an-ai-publisher' => $first, 'rext-ai-publisher' => $second ) as $folder => $version ) {
 			'1.0.0' === $version ? $this->copy_old( $folder ) : $this->copy_ours( $folder, $version );
 		}
-		$this->activate_in_database( array( self::FIRST, self::OURS ) );
+		$this->activate_in_database( array( 'a-plugin/a-plugin.php', self::FIRST, self::OURS ) );
 		$file = array(
 			$second => self::OURS,
 			$first  => self::FIRST,
 		);
 
 		$this->assertSame( $file[ $first_request ] . ' ' . $first_request, self::request()['runs'] );
-		$this->assert_runs( $file[ $second_request ] . ' ' . $second_request, $one_is_off ? array( $file[ $second_request ] ) : array( self::FIRST, self::OURS ) );
+		$active = $one_is_off ? array( $file[ $second_request ] ) : array( self::FIRST, self::OURS );
+		$this->assert_runs( $file[ $second_request ] . ' ' . $second_request, array_merge( array( 'a-plugin/a-plugin.php' ), $active ) );
 	}
 
 	/**
@@ -345,6 +346,14 @@ class Test_Rext_AI_Other_Copies extends WP_UnitTestCase {
 
 		$this->activate_in_database( array( self::OURS ) );
 		$this->assert_runs( self::OURS . ' 1.2.0', array( self::OURS ) );
+	}
+
+	public function test_it_refuses_beside_a_must_use_copy_in_another_folder_too() {
+		$this->copy_ours( 'rext-ai-publisher' );
+		$this->copy_ours( 'ai', '1.2.0', '/content/mu-plugins/' );
+		file_put_contents( self::$dir . '/content/mu-plugins/load.php', "<?php\nrequire __DIR__ . '/ai/class-rext-ai.php';" );
+
+		$this->assertStringContainsString( '"ai"', self::request( array( array( 'activate', self::OURS ) ) )['refused'] );
 	}
 
 	public function test_deleting_the_older_copy_keeps_the_data() {
@@ -505,6 +514,19 @@ class Test_Rext_AI_Other_Copies extends WP_UnitTestCase {
 		$this->assertSame( '', self::request( array( array( 'activate', self::OURS, true ) ), '/', true )['refused'] );
 
 		$this->assert_runs( self::OURS . ' 1.2.0', array(), array( self::OURS ), '/second/' );
+	}
+
+	/**
+	 * Both active for the network in the database: WordPress loads them by name, however they are stored.
+	 */
+	public function test_both_active_for_the_network() {
+		$this->only_on_a_network();
+		$this->copy_old();
+		$this->copy_ours( 'rext-ai-publisher' );
+		$this->activate_in_database( array(), array( self::OTHER, self::OURS ) );
+
+		$this->assertSame( self::OTHER . ' 1.0.0', self::request()['runs'] );
+		$this->assert_runs( self::OURS . ' 1.2.0', array(), array( self::OURS ) );
 	}
 
 	/**
