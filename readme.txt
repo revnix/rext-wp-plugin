@@ -42,7 +42,7 @@ The plugin provides a comprehensive REST API for content management:
 
 * **Connection** - Verify and manage the integration
 * **Posts** - Create, read, update, and delete posts
-* **Pages** - Create a page as a draft and read its status
+* **Pages** - Create a page as a draft, read its status, and update or trash it while it is a draft
 * **Media** - Upload files and sideload from URLs
 * **Taxonomies** - Manage categories, tags, and authors
 * **SEO** - Get and update SEO metadata
@@ -93,7 +93,7 @@ Yes! The Permissions section in settings lets you enable or disable specific act
 
 = Can Rext AI add pages to my site? =
 
-Only if you turn on "Allow Rext AI to save pages" in the Permissions section. It is off by default. Every page Rext AI creates is saved as a draft, so you check it and publish it yourself in WordPress.
+Only if you turn on "Allow Rext AI to save pages" in the Permissions section. It is off by default. Every page Rext AI creates is saved as a draft, so you check it and publish it yourself in WordPress. Rext AI can change such a draft until then. It never changes a page that is published or that you made yourself.
 
 = Is my data secure? =
 
@@ -119,8 +119,10 @@ Go to **Rext AI > Activity Log** to see all API activity. You can filter by leve
 
 = 1.2.0 =
 * Rext AI can save a page to your site as a draft, with its featured image and SEO fields. It can't create a page that is live
-* New permission "Allow Rext AI to save pages", off by default. While it is off, Rext AI can neither create a page nor update one through the posts API. Posts work as before
-* The API reports that pages are supported and whether the site allows them, and gives a page's status and address
+* Rext AI can update or put in the trash only a page that it created itself and that is still a draft. Your own pages, copies you make, and every page that is published, scheduled, private, waiting for review or in the trash stay as they are. It never deletes a page for good
+* When Rext AI sends a new page again because the answer to the first try was lost, no second draft is made
+* New permission "Allow Rext AI to save pages", off by default. While it is off, Rext AI can't create, update or trash a page. Posts work as before
+* The API reports that pages are supported, that they are protected this way and whether the site allows them, and gives a page's status and address
 * Rext AI can change the author of a post it updates, to a user of your site who can write posts. A post keeps its author when Rext AI names none, or one your site doesn't have
 * Rext AI can take the categories away from a post it updates. WordPress then files the post under your default category
 * An update changes only what Rext AI sends. Everything else of the post stays exactly as it is, such as an embed or a script you added to its text. Before, any update could remove those

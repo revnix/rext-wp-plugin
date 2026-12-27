@@ -2,7 +2,7 @@
 /**
  * Rext AI Pages Class
  *
- * Creates and reads pages. A page is only ever created as a draft.
+ * Creates and reads pages, and changes only those that are Rext AI's own drafts.
  *
  * @package Rext_AI
  * @since 1.2.0
@@ -27,13 +27,27 @@ class Rext_AI_Pages {
 	const CONTENT_ID_META = '_rext_ai_content_id';
 
 	/**
-	 * Create a draft page
+	 * Post meta that holds the page's own ID, written last when a page is created. A copy somebody makes
+	 * of the page takes all its meta along, and is known by this: it holds another page's ID.
+	 */
+	const PAGE_ID_META = '_rext_ai_page_id';
+
+	/**
+	 * How long a create waits for another one with the same content id, in seconds
+	 *
+	 * @var int
+	 */
+	protected $lock_seconds = 10;
+
+	/**
+	 * Create a draft page, or answer with the one that is there
 	 *
 	 * Takes the title, content, slug, featured_media, seo and rext_content_id; anything else sent,
-	 * a status included, is ignored. The page is saved whole or not at all.
+	 * a status included, is ignored. The page is saved whole or not at all. A draft of Rext AI's with
+	 * the same content id is the page of an earlier request whose answer was lost: it is left as it is.
 	 *
 	 * @param array|null $data Page data from the API request.
-	 * @return array|WP_Error Page data on success, WP_Error on failure.
+	 * @return array|WP_Error Page data on success, with existing when it was there, WP_Error on failure.
 	 */
 	public function create_page( $data ) {
 		$fields = $this->read_fields( is_array( $data ) ? $data : array() );
@@ -41,6 +55,139 @@ class Rext_AI_Pages {
 			return $fields;
 		}
 
+		$lock = $this->lock( $fields['content_id'] );
+		if ( false === $lock ) {
+			return new WP_Error( 'page_being_saved', __( 'This page is being saved by another request. Try again in a moment.', 'rext-ai-publisher' ), array( 'status' => 409 ) );
+		}
+
+		try {
+			$existing = $this->find_own_draft( $fields['content_id'] );
+			return $existing
+				? $this->describe( $existing ) + array( 'existing' => true )
+				: $this->insert_page( $fields );
+		} finally {
+			$this->unlock( $lock );
+		}
+	}
+
+	/**
+	 * Update a page of Rext AI's that is still a draft
+	 *
+	 * Takes the fields a create takes, and changes only those it is sent. The content id has to be the
+	 * page's own.
+	 *
+	 * @param int        $page_id The page ID.
+	 * @param array|null $data    Page data from the API request.
+	 * @return array|WP_Error Page data on success, WP_Error on failure.
+	 */
+	public function update_page( $page_id, $data ) {
+		$data = is_array( $data ) ? $data : array();
+		if ( ! $this->is_page( $page_id ) ) {
+			return $this->not_found();
+		}
+		$content_id = $data['rext_content_id'] ?? '';
+		$allowed    = $this->check_own_draft( $page_id, $content_id );
+		if ( is_wp_error( $allowed ) ) {
+			return $allowed;
+		}
+		$fields = $this->read_changes( $data );
+		if ( is_wp_error( $fields ) ) {
+			return $fields;
+		}
+
+		$result = rext_ai()->posts->update_post( $page_id, $fields + array( 'rext_content_id' => $content_id ) );
+
+		return is_wp_error( $result ) ? $result : $this->describe( $page_id );
+	}
+
+	/**
+	 * Move a page of Rext AI's that is still a draft to the trash
+	 *
+	 * Never more than that: a site without a trash keeps the page.
+	 *
+	 * @param int $page_id The page ID.
+	 * @return array|WP_Error Page data on success, WP_Error on failure.
+	 */
+	public function trash_page( $page_id ) {
+		if ( ! $this->is_page( $page_id ) ) {
+			return $this->not_found();
+		}
+		$allowed = $this->check_own_draft( $page_id );
+		if ( is_wp_error( $allowed ) ) {
+			return $allowed;
+		}
+		if ( ! $this->has_trash() ) {
+			return new WP_Error( 'trash_is_off', __( 'The trash is switched off on this site, so WordPress would delete the page for good. Delete it in WordPress if you no longer need it.', 'rext-ai-publisher' ), array( 'status' => 409 ) );
+		}
+
+		$title = get_post( $page_id )->post_title;
+		rext_ai()->posts->keep_stored_fields(
+			array(
+				'ID'          => $page_id,
+				'post_status' => 'trash',
+			),
+			function () use ( $page_id ) {
+				return wp_trash_post( $page_id );
+			}
+		);
+
+		// Another plugin can step in, and WordPress doesn't say so.
+		if ( 'trash' !== get_post_status( $page_id ) ) {
+			Rext_AI_Logger::error( 'Failed to delete page', array( 'post_id' => $page_id ) );
+			return new WP_Error( 'delete_failed', __( 'The page could not be moved to the trash.', 'rext-ai-publisher' ), array( 'status' => 500 ) );
+		}
+
+		Rext_AI_Logger::info(
+			'Page trashed',
+			array(
+				'post_id' => $page_id,
+				'title'   => $title,
+			)
+		);
+
+		return array(
+			'id'      => $page_id,
+			'status'  => 'trash',
+			'trashed' => true,
+		);
+	}
+
+	/**
+	 * Check that a page is Rext AI's own and still a draft, the only kind that Rext AI changes
+	 *
+	 * @param int   $page_id    The page ID.
+	 * @param mixed $content_id The content id a request names, when it has to name the page's own.
+	 * @return true|WP_Error
+	 */
+	public function check_own_draft( $page_id, $content_id = null ) {
+		$stored = $this->is_page( $page_id ) ? (string) get_post_meta( $page_id, self::CONTENT_ID_META, true ) : '';
+		$named  = is_string( $content_id ) || is_int( $content_id ) ? sanitize_text_field( (string) $content_id ) : '';
+
+		if (
+			'' !== $stored
+			&& (string) get_post_meta( $page_id, self::PAGE_ID_META, true ) === (string) $page_id
+			&& ( null === $content_id || $named === $stored )
+			&& 'draft' === get_post_status( $page_id )
+		) {
+			return true;
+		}
+
+		Rext_AI_Logger::warning( 'Page left as it is: not a draft of Rext AI\'s', array( 'post_id' => $page_id ) );
+
+		return new WP_Error(
+			'page_not_rext_ai_draft',
+			__( 'Rext AI only changes a page that it created itself and that is still a draft.', 'rext-ai-publisher' ),
+			array( 'status' => 409 )
+		);
+	}
+
+	/**
+	 * Insert a draft page with all its fields
+	 *
+	 * @param array $fields Fields from read_fields().
+	 * @return array|WP_Error Page data on success, WP_Error on failure.
+	 */
+	private function insert_page( $fields ) {
 		$page_id = 0;
 
 		// Learns the new page's id as its content id, the first of its meta, is written: before other
@@ -98,13 +245,117 @@ class Rext_AI_Pages {
 			)
 		);
 
+		return $this->describe( $page_id );
+	}
+
+	/**
+	 * Get what the write routes answer of a page
+	 *
+	 * @param int $page_id The page ID.
+	 * @return array
+	 */
+	private function describe( $page_id ) {
 		return array(
 			'id'        => $page_id,
-			'status'    => 'draft',
+			'status'    => get_post_status( $page_id ),
 			'link'      => get_permalink( $page_id ),
 			// WordPress's get_edit_post_link() is empty here: a request with the API key has no user.
 			'edit_link' => admin_url( 'post.php?post=' . $page_id . '&action=edit' ),
 		);
+	}
+
+	/**
+	 * Find the newest draft that Rext AI made for a content id
+	 *
+	 * @param string $content_id Rext AI's content id.
+	 * @return int The page ID, or 0 when there is none.
+	 */
+	private function find_own_draft( $content_id ) {
+		global $wpdb;
+
+		// Asked of the database itself: another request may have made it a moment ago.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$found = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT p.ID, c.meta_value FROM $wpdb->posts p
+				INNER JOIN $wpdb->postmeta c ON c.post_id = p.ID AND c.meta_key = %s AND c.meta_value = %s
+				INNER JOIN $wpdb->postmeta o ON o.post_id = p.ID AND o.meta_key = %s AND o.meta_value = p.ID
+				WHERE p.post_type = 'page' AND p.post_status = 'draft'
+				ORDER BY p.ID DESC",
+				self::CONTENT_ID_META,
+				$content_id,
+				self::PAGE_ID_META
+			)
+		);
+		foreach ( $found as $row ) {
+			// The database takes "A" for "a".
+			if ( $content_id === $row->meta_value ) {
+				return (int) $row->ID;
+			}
+		}
+
+		return 0;
+	}
+
+	/**
+	 * Let one create for a content id run at a time
+	 *
+	 * The database lets the lock go by itself when a request dies.
+	 *
+	 * @param string $content_id Rext AI's content id.
+	 * @return string|false The lock's name, or false when another request holds it.
+	 */
+	private function lock( $content_id ) {
+		global $wpdb;
+		$name = 'rext_ai_' . md5( DB_NAME . $wpdb->prefix . $content_id );
+
+		// A database without such locks answers nothing, and the page is saved as it would be without.
+		$quiet = $wpdb->suppress_errors( true );
+		$got   = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, %d )', $name, $this->lock_seconds ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->suppress_errors( $quiet );
+
+		return '0' === (string) $got ? false : $name;
+	}
+
+	/**
+	 * Let a lock go
+	 *
+	 * @param string $name The lock's name.
+	 */
+	private function unlock( $name ) {
+		global $wpdb;
+		$quiet = $wpdb->suppress_errors( true );
+		$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK( %s )', $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->suppress_errors( $quiet );
+	}
+
+	/**
+	 * Check if an ID is a page's
+	 *
+	 * @param int $page_id ID.
+	 * @return bool
+	 */
+	private function is_page( $page_id ) {
+		// WordPress takes 0 for the current post.
+		return $page_id > 0 && 'page' === get_post_type( $page_id );
+	}
+
+	/**
+	 * Check if the site has a trash. Without one, WordPress deletes what it is told to trash.
+	 *
+	 * @return bool
+	 */
+	protected function has_trash() {
+		return (bool) EMPTY_TRASH_DAYS;
+	}
+
+	/**
+	 * Build the answer for an ID that isn't a page's
+	 *
+	 * @return WP_Error
+	 */
+	private function not_found() {
+		return new WP_Error( 'page_not_found', __( 'Page not found.', 'rext-ai-publisher' ), array( 'status' => 404 ) );
 	}
 
 	/**
@@ -116,7 +367,7 @@ class Rext_AI_Pages {
 	public function get_page( $page_id ) {
 		$page = $page_id > 0 ? get_post( $page_id ) : null;
 		if ( ! $page || 'page' !== $page->post_type || 'trash' === $page->post_status ) {
-			return new WP_Error( 'page_not_found', __( 'Page not found.', 'rext-ai-publisher' ), array( 'status' => 404 ) );
+			return $this->not_found();
 		}
 
 		return array(
@@ -135,15 +386,9 @@ class Rext_AI_Pages {
 	 * @return array|WP_Error The title, content, slug, image_id, seo and content_id, or why they are refused.
 	 */
 	private function read_fields( $data ) {
-		foreach ( array( 'title', 'content', 'slug' ) as $field ) {
-			if ( isset( $data[ $field ] ) && ! is_string( $data[ $field ] ) ) {
-				return $this->invalid_field( $field );
-			}
-		}
-
-		$title = sanitize_text_field( $data['title'] ?? '' );
-		if ( '' === $title ) {
-			return new WP_Error( 'missing_title', __( 'Page title is required.', 'rext-ai-publisher' ), array( 'status' => 400 ) );
+		$sent = $this->read_changes( array( 'title' => $data['title'] ?? '' ) + $data );
+		if ( is_wp_error( $sent ) ) {
+			return $sent;
 		}
 
 		$content_id = $data['rext_content_id'] ?? '';
@@ -155,31 +400,62 @@ class Rext_AI_Pages {
 			return new WP_Error( 'missing_content_id', __( 'The Rext AI content ID is required.', 'rext-ai-publisher' ), array( 'status' => 400 ) );
 		}
 
-		$image_id = filter_var( $data['featured_media'] ?? 0, FILTER_VALIDATE_INT );
-		if ( false === $image_id || $image_id < 0 || ( $image_id > 0 && ! wp_attachment_is_image( $image_id ) ) ) {
-			return $this->invalid_field( 'featured_media' );
-		}
-
-		$seo = $data['seo'] ?? array();
-		if ( ! is_array( $seo ) ) {
-			return $this->invalid_field( 'seo' );
-		}
-		foreach ( $seo as $name => $value ) {
-			if ( null === $value ) {
-				unset( $seo[ $name ] );
-			} elseif ( ! is_scalar( $value ) ) {
-				return $this->invalid_field( 'seo' );
-			}
-		}
-
 		return array(
-			'title'      => $title,
-			'content'    => wp_kses_post( $data['content'] ?? '' ),
-			'slug'       => sanitize_title( $data['slug'] ?? '' ),
-			'image_id'   => $image_id,
-			'seo'        => $seo,
+			'title'      => sanitize_text_field( $sent['title'] ),
+			'content'    => wp_kses_post( $sent['content'] ?? '' ),
+			'slug'       => sanitize_title( $sent['slug'] ?? '' ),
+			'image_id'   => $sent['featured_image'] ?? 0,
+			'seo'        => $sent['seo'] ?? array(),
 			'content_id' => $content_id,
 		);
+	}
+
+	/**
+	 * Check the fields of a page that a request names
+	 *
+	 * @param array $data Data as sent. A field that is null counts as not sent.
+	 * @return array|WP_Error The title, content, slug, featured_image and seo as update_post() takes them,
+	 *                        those that were sent, or why they are refused.
+	 */
+	private function read_changes( $data ) {
+		$sent = array();
+		foreach ( array( 'title', 'content', 'slug' ) as $field ) {
+			if ( ! isset( $data[ $field ] ) ) {
+				continue;
+			}
+			if ( ! is_string( $data[ $field ] ) ) {
+				return $this->invalid_field( $field );
+			}
+			$sent[ $field ] = $data[ $field ];
+		}
+		if ( isset( $sent['title'] ) && '' === sanitize_text_field( $sent['title'] ) ) {
+			return new WP_Error( 'missing_title', __( 'Page title is required.', 'rext-ai-publisher' ), array( 'status' => 400 ) );
+		}
+
+		if ( isset( $data['featured_media'] ) ) {
+			$image_id = filter_var( $data['featured_media'], FILTER_VALIDATE_INT );
+			if ( false === $image_id || $image_id < 0 || ( $image_id > 0 && ! wp_attachment_is_image( $image_id ) ) ) {
+				return $this->invalid_field( 'featured_media' );
+			}
+			$sent['featured_image'] = $image_id;
+		}
+
+		if ( isset( $data['seo'] ) ) {
+			$seo = $data['seo'];
+			if ( ! is_array( $seo ) ) {
+				return $this->invalid_field( 'seo' );
+			}
+			foreach ( $seo as $name => $value ) {
+				if ( null === $value ) {
+					unset( $seo[ $name ] );
+				} elseif ( ! is_scalar( $value ) ) {
+					return $this->invalid_field( 'seo' );
+				}
+			}
+			$sent['seo'] = $seo;
+		}
+
+		return $sent;
 	}
 
 	/**
@@ -226,6 +502,11 @@ class Rext_AI_Pages {
 		}
 		if ( get_post_meta( $page_id, self::CONTENT_ID_META, true ) !== $fields['content_id'] ) {
 			return new WP_Error( 'content_id_not_stored', 'The content ID was not stored.' );
+		}
+
+		// Last, so that a page an earlier request left half made is never taken for a whole one.
+		if ( ! update_post_meta( $page_id, self::PAGE_ID_META, $page_id ) ) {
+			return new WP_Error( 'page_id_not_stored', 'The page was not marked as Rext AI\'s own.' );
 		}
 
 		return true;

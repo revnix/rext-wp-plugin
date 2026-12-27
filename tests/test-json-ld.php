@@ -250,9 +250,9 @@ class Test_Rext_AI_JSON_LD extends Rext_AI_Test_Case {
 	}
 
 	public function test_the_page_that_lists_the_posts_does_not_print_its_own() {
-		$this->set_permission( 'create_pages', true );
+		// Past the API, which changes no page but Rext AI's own drafts.
 		$this->post_id = self::factory()->post->create( array( 'post_type' => 'page' ) );
-		$this->store( $this->article() );
+		update_post_meta( $this->post_id, self::META_KEY, wp_slash( $this->article() ) );
 		$this->assertCount( 1, $this->json_ld_scripts( $this->head_of( get_permalink( $this->post_id ) ) ) );
 
 		update_option( 'show_on_front', 'page' );

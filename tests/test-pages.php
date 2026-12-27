@@ -161,12 +161,13 @@ class Test_Rext_AI_Pages extends Rext_AI_Test_Case {
 	}
 
 	public function test_a_page_is_a_draft_whatever_status_is_sent() {
-		foreach ( array( 'publish', 'future', 'private', 'pending', 'inherit', 'trash', 'auto-draft', '', 1, array( 'publish' ) ) as $status ) {
+		foreach ( array( 'publish', 'future', 'private', 'pending', 'inherit', 'trash', 'auto-draft', '', 1, array( 'publish' ) ) as $at => $status ) {
 			$page = $this->create(
 				array(
-					'status'         => $status,
-					'post_status'    => $status,
-					'scheduled_date' => '2020-01-01T00:00:00Z',
+					'rext_content_id' => 'page-' . $at,
+					'status'          => $status,
+					'post_status'     => $status,
+					'scheduled_date'  => '2020-01-01T00:00:00Z',
 				)
 			);
 			$this->assertSame( 'draft', $page->post_status );
@@ -294,8 +295,9 @@ class Test_Rext_AI_Pages extends Rext_AI_Test_Case {
 		$this->assertFalse( has_post_thumbnail( $page ) );
 		$this->create(
 			array(
-				'seo'            => null,
-				'featured_media' => null,
+				'rext_content_id' => 'another',
+				'seo'             => null,
+				'featured_media'  => null,
 			)
 		);
 	}
@@ -407,7 +409,7 @@ class Test_Rext_AI_Pages extends Rext_AI_Test_Case {
 	}
 
 	public function test_another_plugins_crash_while_saving_leaves_no_page_and_touches_no_other() {
-		$earlier = $this->create();
+		$earlier = $this->create( array( 'rext_content_id' => 'earlier' ) );
 		$crash   = function () {
 			throw new Error( 'Call to a member function on null in /srv/site/wp-content/plugins/other.php' );
 		};

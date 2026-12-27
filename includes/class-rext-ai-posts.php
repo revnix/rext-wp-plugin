@@ -182,18 +182,14 @@ class Rext_AI_Posts {
 			return new WP_Error( 'post_not_found', __( 'Post not found.', 'rext-ai-publisher' ), array( 'status' => 404 ) );
 		}
 
-		// This route takes any post type's id. A page needs the site's leave, and what is written to a
-		// revision's meta lands on its page.
-		$revision_of = wp_is_post_revision( $post_id );
-		if ( 'page' === get_post_type( $revision_of ? $revision_of : $post_id ) && ! rext_ai()->auth->has_permission( 'create_pages' ) ) {
-			Rext_AI_Logger::warning(
-				'Permission denied',
-				array(
-					'permission' => 'create_pages',
-					'post_id'    => $post_id,
-				)
-			);
-			return rext_ai()->auth->pages_not_allowed();
+		// This route takes any post type's id. Of pages, Rext AI changes only its own drafts.
+		if ( $this->belongs_to_a_page( $post_id ) ) {
+			$allowed = $this->check_page( $post_id, $data['rext_content_id'] ?? '' );
+			if ( is_wp_error( $allowed ) ) {
+				return $allowed;
+			}
+			// A page stays a draft, whatever is sent.
+			unset( $data['status'], $data['scheduled_date'], $data['rext_content_id'] );
 		}
 
 		// Check json_ld before anything is written, so a refused one leaves the post as it was.
@@ -352,6 +348,41 @@ class Rext_AI_Posts {
 	}
 
 	/**
+	 * Check if an ID is a page's or that of a page's revision, whose meta WordPress saves on the page
+	 *
+	 * @param int $post_id The post ID.
+	 * @return bool
+	 */
+	private function belongs_to_a_page( $post_id ) {
+		$revision_of = wp_is_post_revision( $post_id );
+
+		return 'page' === get_post_type( $revision_of ? $revision_of : $post_id );
+	}
+
+	/**
+	 * Check that Rext AI may change a page: the site allows it, and the page is a draft of Rext AI's
+	 *
+	 * @param int   $page_id    The page ID.
+	 * @param mixed $content_id The content id a request names, when it has to name the page's own.
+	 * @return true|WP_Error
+	 */
+	private function check_page( $page_id, $content_id = null ) {
+		if ( rext_ai()->auth->has_permission( 'create_pages' ) ) {
+			return rext_ai()->pages->check_own_draft( $page_id, $content_id );
+		}
+
+		Rext_AI_Logger::warning(
+			'Permission denied',
+			array(
+				'permission' => 'create_pages',
+				'post_id'    => $page_id,
+			)
+		);
+
+		return rext_ai()->auth->pages_not_allowed();
+	}
+
+	/**
 	 * Save a post's named fields and leave every other as it is stored
 	 *
 	 * An API request has no WordPress user, so WordPress would filter the stored content again (an
@@ -362,6 +393,22 @@ class Rext_AI_Posts {
 	 * @return int|WP_Error The post ID on success, WP_Error on failure.
 	 */
 	private function save_named_fields( $update_data ) {
+		return $this->keep_stored_fields(
+			$update_data,
+			function () use ( $update_data ) {
+				return wp_update_post( wp_slash( $update_data ), true );
+			}
+		);
+	}
+
+	/**
+	 * Run a save of a post, and put back the stored fields that it doesn't name
+	 *
+	 * @param array    $update_data The post's ID and the fields the save names, by their columns.
+	 * @param callable $save        The save.
+	 * @return mixed What the save returns.
+	 */
+	public function keep_stored_fields( $update_data, $save ) {
 		$stored = get_post( $update_data['ID'], ARRAY_A );
 
 		$keep = function ( $fields, $postarr ) use ( &$keep, $stored, $update_data ) {
@@ -377,7 +424,7 @@ class Rext_AI_Posts {
 
 		// Before the site's own filters, which have the last word as in any other save.
 		add_filter( 'wp_insert_post_data', $keep, PHP_INT_MIN, 2 );
-		$result = wp_update_post( wp_slash( $update_data ), true );
+		$result = $save();
 		remove_filter( 'wp_insert_post_data', $keep, PHP_INT_MIN );
 
 		return $result;
@@ -452,12 +499,18 @@ class Rext_AI_Posts {
 	 *
 	 * @param int  $post_id The post ID.
 	 * @param bool $force   Whether to permanently delete.
-	 * @return bool|WP_Error True on success, WP_Error on failure.
+	 * @return true|array|WP_Error True on success, the page's data for a page, WP_Error on failure.
 	 */
 	public function delete_post( $post_id, $force = false ) {
 		$post = get_post( $post_id );
 		if ( ! $post ) {
 			return new WP_Error( 'post_not_found', __( 'Post not found.', 'rext-ai-publisher' ), array( 'status' => 404 ) );
+		}
+
+		// Of pages, Rext AI trashes only its own drafts, and deletes none.
+		if ( $this->belongs_to_a_page( $post_id ) ) {
+			$allowed = $this->check_page( $post_id );
+			return is_wp_error( $allowed ) ? $allowed : rext_ai()->pages->trash_page( $post_id );
 		}
 
 		$title = $post->post_title;
