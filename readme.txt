@@ -121,6 +121,10 @@ Go to **Rext AI > Activity Log** to see all API activity. You can filter by leve
 * Rext AI can save a page to your site as a draft, with its featured image and SEO fields. It can't create a page that is live
 * New permission "Allow Rext AI to save pages", off by default. While it is off, Rext AI can neither create a page nor update one through the posts API. Posts work as before
 * The API reports that pages are supported and whether the site allows them, and gives a page's status and address
+* Rext AI can change the author of a post it updates, to a user of your site who can write posts. A post keeps its author when Rext AI names none, or one your site doesn't have
+* Rext AI can take the categories away from a post it updates. WordPress then files the post under your default category
+* An update that changes only a post's author, categories, tags, image or SEO fields leaves its text, date, status and slug exactly as they are
+* The API reports that changing the author and taking the categories away are supported
 
 = 1.1.0 =
 * Rext AI can send an article's structured data (JSON-LD) with a post update. The plugin checks it against a fixed list of fields, stores it with the post and prints it in the head of that post's own page
@@ -139,7 +143,7 @@ Go to **Rext AI > Activity Log** to see all API activity. You can filter by leve
 == Upgrade Notice ==
 
 = 1.2.0 =
-Adds draft pages, off until you turn on "Allow Rext AI to save pages".
+Lets Rext AI change the author of a post it updates, and take its categories away. Adds draft pages, off until you turn on "Allow Rext AI to save pages".
 
 = 1.1.0 =
 Adds an article's structured data to its page when no SEO or schema plugin is active.

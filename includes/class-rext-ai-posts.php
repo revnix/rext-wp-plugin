@@ -258,8 +258,20 @@ class Rext_AI_Posts {
 			}
 		}
 
+		// A field of its own, not `author`: Rext AI has always sent `author` with an update, also when
+		// nobody changed it, and following that would undo a change of author made on the site.
+		$author_id = empty( $data['update_author'] ) ? 0 : $this->find_new_author( $data['update_author'] );
+		if ( $author_id ) {
+			$update_data['post_author'] = $author_id;
+		} elseif ( ! empty( $data['update_author'] ) ) {
+			// Without the value, which could be an email address.
+			Rext_AI_Logger::warning( 'Author not changed: no such author on this site', array( 'post_id' => $post_id ) );
+		}
+
 		// Update post.
-		$result = wp_update_post( $update_data, true );
+		$result = array_diff_key( $update_data, array_flip( array( 'ID', 'post_author' ) ) )
+			? wp_update_post( $update_data, true )
+			: $this->save_keeping_fields( $update_data );
 
 		if ( is_wp_error( $result ) ) {
 			Rext_AI_Logger::error(
@@ -274,7 +286,12 @@ class Rext_AI_Posts {
 
 		// Handle categories.
 		if ( isset( $data['categories'] ) ) {
-			$this->set_categories( $post_id, $data['categories'] );
+			if ( array() === $data['categories'] ) {
+				// WordPress files a post without a category under the site's default one.
+				wp_set_post_categories( $post_id, array() );
+			} else {
+				$this->set_categories( $post_id, $data['categories'] );
+			}
 		}
 
 		// Handle tags.
@@ -332,6 +349,39 @@ class Rext_AI_Posts {
 
 		// Return updated post data.
 		return $this->get_post( $post_id );
+	}
+
+	/**
+	 * Save a post of whose own fields at most the author changes
+	 *
+	 * An API request has no WordPress user, so WordPress would filter the stored content again (an
+	 * embed an administrator added would go), empty a pending post's slug and move a draft's date.
+	 * What is stored goes back as it is. The rest is as in any update, such as the modified date.
+	 *
+	 * @param array $update_data The post's ID, and its post_author when that changes.
+	 * @return int|WP_Error The post ID on success, WP_Error on failure.
+	 */
+	private function save_keeping_fields( $update_data ) {
+		$stored = array_diff_key(
+			wp_slash( get_post( $update_data['ID'], ARRAY_A ) ),
+			array_flip( array( 'post_author', 'post_modified', 'post_modified_gmt' ) )
+		);
+
+		$keep = function ( $fields, $postarr ) use ( &$keep, $stored, $update_data ) {
+			// A site's own code can save another post on the way, or this one again after it.
+			if ( (int) $postarr['ID'] !== $update_data['ID'] ) {
+				return $fields;
+			}
+			remove_filter( 'wp_insert_post_data', $keep, PHP_INT_MAX );
+
+			return array_merge( $fields, array_intersect_key( $stored, $fields ) );
+		};
+
+		add_filter( 'wp_insert_post_data', $keep, PHP_INT_MAX, 2 );
+		$result = wp_update_post( $update_data, true );
+		remove_filter( 'wp_insert_post_data', $keep, PHP_INT_MAX );
+
+		return $result;
 	}
 
 	/**
@@ -569,6 +619,29 @@ class Rext_AI_Posts {
 		// Fallback to current user or 1.
 		$current_user_id = get_current_user_id();
 		return $current_user_id ? $current_user_id : 1;
+	}
+
+	/**
+	 * Find the user an update names as the post's author
+	 *
+	 * Unlike resolve_author(), it never falls back to somebody else.
+	 *
+	 * @param mixed $user_id User ID as sent.
+	 * @return int User ID, or 0 when this site has no such author.
+	 */
+	private function find_new_author( $user_id ) {
+		// intval() would make user 1 of true or a list, and user 7 of "7th".
+		if ( ! is_int( $user_id ) && ! ( is_string( $user_id ) && ctype_digit( $user_id ) ) ) {
+			return 0;
+		}
+
+		// On a network, a user of another site is found too, and a super admin can do everything.
+		$user = get_user_by( 'id', $user_id );
+		if ( ! $user || ! is_user_member_of_blog( $user->ID ) || ! user_can( $user, 'edit_posts' ) ) {
+			return 0;
+		}
+
+		return $user->ID;
 	}
 
 	/**

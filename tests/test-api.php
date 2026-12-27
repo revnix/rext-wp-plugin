@@ -18,6 +18,13 @@ class Test_Rext_AI_API extends Rext_AI_Test_Case {
 		$this->assertTrue( $response->get_data()['features']['media_upload'] );
 	}
 
+	public function test_capabilities_reports_the_author_and_the_categories_of_an_update_apart() {
+		$capabilities = $this->call( 'GET', '/capabilities' )->get_data();
+
+		$this->assertTrue( $capabilities['update_author'] );
+		$this->assertTrue( $capabilities['update_clears_categories'] );
+	}
+
 	public function test_authors_have_the_address_of_their_archive() {
 		// The route's query is one WordPress 5.9 deprecated.
 		if ( version_compare( $GLOBALS['wp_version'], '5.9', '>=' ) ) {
