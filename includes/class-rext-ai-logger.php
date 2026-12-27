@@ -36,6 +36,7 @@ class Rext_AI_Logger {
 	private static $action_map = array(
 		'Post created'              => 'post.create',
 		'Page created'              => 'page.create',
+		'Page trashed'              => 'page.trash',
 		'Post updated'              => 'post.update',
 		'Post deleted'              => 'post.delete',
 		'Post trashed'              => 'post.trash',

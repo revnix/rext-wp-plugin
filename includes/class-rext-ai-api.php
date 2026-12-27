@@ -21,6 +21,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 class Rext_AI_API {
 
 	/**
+	 * Why the posts routes refuse a page, told by code
+	 */
+	const PAGE_REFUSALS = array( 'pages_not_allowed', 'page_not_rext_ai_draft', 'trash_is_off' );
+
+	/**
 	 * API namespace
 	 *
 	 * @var string
@@ -231,6 +236,28 @@ class Rext_AI_API {
 				'methods'             => WP_REST_Server::READABLE,
 				'callback'            => array( $this, 'handle_get_page' ),
 				'permission_callback' => $this->auth->auth_callback(),
+			)
+		);
+
+		// PUT /pages/{id} - Update a draft page of Rext AI's.
+		register_rest_route(
+			$this->namespace,
+			'/pages/(?P<id>\d+)',
+			array(
+				'methods'             => WP_REST_Server::EDITABLE,
+				'callback'            => array( $this, 'handle_update_page' ),
+				'permission_callback' => $this->auth->permission_callback( 'create_pages' ),
+			)
+		);
+
+		// DELETE /pages/{id} - Move a draft page of Rext AI's to the trash.
+		register_rest_route(
+			$this->namespace,
+			'/pages/(?P<id>\d+)',
+			array(
+				'methods'             => WP_REST_Server::DELETABLE,
+				'callback'            => array( $this, 'handle_delete_page' ),
+				'permission_callback' => $this->auth->permission_callback( 'create_pages' ),
 			)
 		);
 	}
@@ -524,6 +551,8 @@ class Rext_AI_API {
 					'media_upload'    => true,
 					'scheduled_posts' => true,
 					'pages'           => true,
+					// Only Rext AI's own drafts are changed, and a repeated create finds its page.
+					'page_guards'     => true,
 				),
 				// PUT /posts/{id} takes json_ld.
 				'article_json_ld'          => true,
@@ -658,8 +687,8 @@ class Rext_AI_API {
 				$error_data         = $result->get_error_data();
 				$response['code']   = 'json_ld_refused';
 				$response['reason'] = $error_data['reason'];
-			} elseif ( 'pages_not_allowed' === $result->get_error_code() ) {
-				$response['code'] = 'pages_not_allowed';
+			} elseif ( in_array( $result->get_error_code(), self::PAGE_REFUSALS, true ) ) {
+				$response['code'] = $result->get_error_code();
 			}
 
 			return new WP_REST_Response( $response, $this->get_error_status( $result ) );
@@ -690,6 +719,10 @@ class Rext_AI_API {
 		$posts   = rext_ai()->posts;
 		$result  = $posts->delete_post( $post_id, $force );
 
+		if ( is_array( $result ) || ( is_wp_error( $result ) && in_array( $result->get_error_code(), self::PAGE_REFUSALS, true ) ) ) {
+			return $this->page_response( $result, 200 );
+		}
+
 		if ( is_wp_error( $result ) ) {
 			return new WP_REST_Response(
 				array(
@@ -718,7 +751,9 @@ class Rext_AI_API {
 	 * @return WP_REST_Response
 	 */
 	public function handle_create_page( $request ) {
-		return $this->page_response( rext_ai()->pages->create_page( $request->get_json_params() ), 201 );
+		$result = rext_ai()->pages->create_page( $request->get_json_params() );
+
+		return $this->page_response( $result, is_array( $result ) && isset( $result['existing'] ) ? 200 : 201 );
 	}
 
 	/**
@@ -732,6 +767,30 @@ class Rext_AI_API {
 		$url_params = $request->get_url_params();
 
 		return $this->page_response( rext_ai()->pages->get_page( intval( $url_params['id'] ) ), 200 );
+	}
+
+	/**
+	 * Handle update page request
+	 *
+	 * @param WP_REST_Request $request The request object.
+	 * @return WP_REST_Response
+	 */
+	public function handle_update_page( $request ) {
+		$url_params = $request->get_url_params();
+
+		return $this->page_response( rext_ai()->pages->update_page( intval( $url_params['id'] ), $request->get_json_params() ), 200 );
+	}
+
+	/**
+	 * Handle delete page request
+	 *
+	 * @param WP_REST_Request $request The request object.
+	 * @return WP_REST_Response
+	 */
+	public function handle_delete_page( $request ) {
+		$url_params = $request->get_url_params();
+
+		return $this->page_response( rext_ai()->pages->trash_page( intval( $url_params['id'] ) ), 200 );
 	}
 
 	/**

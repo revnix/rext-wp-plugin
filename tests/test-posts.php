@@ -306,11 +306,11 @@ class Test_Rext_AI_Posts extends Rext_AI_Test_Case {
 				),
 			),
 			'a post in the trash' => array( array( 'post_status' => 'trash' ) ),
-			'a page'              => array(
+			'a draft page'        => array(
 				array(
-					'post_status' => 'publish',
+					'post_status' => 'draft',
 					'post_type'   => 'page',
-				),
+				) + $floating,
 			),
 		);
 	}
@@ -361,6 +361,12 @@ class Test_Rext_AI_Posts extends Rext_AI_Test_Case {
 		foreach ( $bodies as $body ) {
 			list( $sent, $named ) = $body;
 			$this->store_fields( $fields + array( 'post_author' => $this->maya ) );
+			if ( isset( $fields['post_type'] ) ) {
+				// Rext AI changes no page but its own drafts.
+				update_post_meta( $this->post_id, '_rext_ai_content_id', 'abc' );
+				update_post_meta( $this->post_id, '_rext_ai_page_id', $this->post_id );
+				$sent['rext_content_id'] = 'abc';
+			}
 			$changing = array_flip( array_merge( $named, array( 'post_modified', 'post_modified_gmt' ) ) );
 			$before   = $this->row();
 
