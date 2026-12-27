@@ -354,6 +354,9 @@ class Rext_AI_Auth {
 						'permission' => $permission,
 					)
 				);
+				if ( 'create_pages' === $permission ) {
+					return $this->pages_not_allowed();
+				}
 				return new WP_Error(
 					'rext_ai_permission_denied',
 					sprintf(
@@ -367,6 +370,19 @@ class Rext_AI_Auth {
 
 			return true;
 		};
+	}
+
+	/**
+	 * Build the answer to a page write while "Allow Rext AI to save pages" is off
+	 *
+	 * @return WP_Error
+	 */
+	public function pages_not_allowed() {
+		return new WP_Error(
+			'pages_not_allowed',
+			__( 'This site does not allow Rext AI to save pages. An administrator can turn on "Allow Rext AI to save pages" in the Rext AI settings.', 'rext-ai-publisher' ),
+			array( 'status' => 403 )
+		);
 	}
 
 	/**

@@ -39,6 +39,7 @@ $rext_ai_default_permissions = array(
 	'upload_media'      => __( 'Upload Media', 'rext-ai-publisher' ),
 	'manage_categories' => __( 'Manage Categories', 'rext-ai-publisher' ),
 	'manage_tags'       => __( 'Manage Tags', 'rext-ai-publisher' ),
+	'create_pages'      => __( 'Allow Rext AI to save pages', 'rext-ai-publisher' ),
 );
 ?>
 
