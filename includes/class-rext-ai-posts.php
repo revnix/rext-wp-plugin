@@ -255,6 +255,8 @@ class Rext_AI_Posts {
 			if ( $scheduled_date ) {
 				$update_data['post_date']     = $scheduled_date;
 				$update_data['post_date_gmt'] = get_gmt_from_date( $scheduled_date );
+				// Without it WordPress dates a draft that had no date yet to now, and publishes it.
+				$update_data['edit_date'] = true;
 			}
 		}
 
@@ -269,9 +271,7 @@ class Rext_AI_Posts {
 		}
 
 		// Update post.
-		$result = array_diff_key( $update_data, array_flip( array( 'ID', 'post_author' ) ) )
-			? wp_update_post( $update_data, true )
-			: $this->save_keeping_fields( $update_data );
+		$result = $this->save_named_fields( $update_data );
 
 		if ( is_wp_error( $result ) ) {
 			Rext_AI_Logger::error(
@@ -352,36 +352,72 @@ class Rext_AI_Posts {
 	}
 
 	/**
-	 * Save a post of whose own fields at most the author changes
+	 * Save a post's named fields and leave every other as it is stored
 	 *
 	 * An API request has no WordPress user, so WordPress would filter the stored content again (an
 	 * embed an administrator added would go), empty a pending post's slug and move a draft's date.
-	 * What is stored goes back as it is. The rest is as in any update, such as the modified date.
+	 * The rest is as in any update: the modified date, the revisions and what the site's own code does.
 	 *
-	 * @param array $update_data The post's ID, and its post_author when that changes.
+	 * @param array $update_data The post's ID and the fields the request names, by their columns.
 	 * @return int|WP_Error The post ID on success, WP_Error on failure.
 	 */
-	private function save_keeping_fields( $update_data ) {
-		$stored = array_diff_key(
-			wp_slash( get_post( $update_data['ID'], ARRAY_A ) ),
-			array_flip( array( 'post_author', 'post_modified', 'post_modified_gmt' ) )
-		);
+	private function save_named_fields( $update_data ) {
+		$stored = get_post( $update_data['ID'], ARRAY_A );
 
 		$keep = function ( $fields, $postarr ) use ( &$keep, $stored, $update_data ) {
 			// A site's own code can save another post on the way, or this one again after it.
 			if ( (int) $postarr['ID'] !== $update_data['ID'] ) {
 				return $fields;
 			}
-			remove_filter( 'wp_insert_post_data', $keep, PHP_INT_MAX );
+			remove_filter( 'wp_insert_post_data', $keep, PHP_INT_MIN );
 
-			return array_merge( $fields, array_intersect_key( $stored, $fields ) );
+			$kept = $this->fields_to_keep( $stored, $update_data, $fields['post_status'] );
+			return array_merge( $fields, array_intersect_key( wp_slash( $kept ), $fields ) );
 		};
 
-		add_filter( 'wp_insert_post_data', $keep, PHP_INT_MAX, 2 );
+		// Before the site's own filters, which have the last word as in any other save.
+		add_filter( 'wp_insert_post_data', $keep, PHP_INT_MIN, 2 );
 		$result = wp_update_post( $update_data, true );
-		remove_filter( 'wp_insert_post_data', $keep, PHP_INT_MAX );
+		remove_filter( 'wp_insert_post_data', $keep, PHP_INT_MIN );
 
 		return $result;
+	}
+
+	/**
+	 * Get the stored fields that an update puts back
+	 *
+	 * All that it doesn't name, but for those a new status or a new text changes with it.
+	 *
+	 * @param array  $stored      The post as stored.
+	 * @param array  $update_data The fields the request names.
+	 * @param string $status      The status WordPress gives the post in this update.
+	 * @return array Fields by their columns.
+	 */
+	private function fields_to_keep( $stored, $update_data, $status ) {
+		$kept = array_diff_key( $stored, $update_data, array_flip( array( 'post_modified', 'post_modified_gmt' ) ) );
+
+		if ( isset( $update_data['post_content'] ) ) {
+			// Where a site's own code keeps the source of the text.
+			unset( $kept['post_content_filtered'] );
+		}
+
+		if ( ! isset( $update_data['post_status'] ) ) {
+			return $kept;
+		}
+
+		// Drafts and pending posts need neither a date nor a slug of their own.
+		$is_draft = in_array( $status, get_post_stati( array( 'date_floating' => true ) ), true );
+		if ( ! $is_draft && '0000-00-00 00:00:00' === $stored['post_date_gmt'] ) {
+			unset( $kept['post_date'], $kept['post_date_gmt'] );
+		}
+		if ( $status !== $stored['post_status'] && ( ! $is_draft || 'trash' === $stored['post_status'] ) ) {
+			unset( $kept['post_name'] );
+		}
+		if ( 'private' === $status ) {
+			unset( $kept['post_password'] );
+		}
+
+		return $kept;
 	}
 
 	/**

@@ -531,6 +531,8 @@ class Rext_AI_API {
 				'update_author'            => true,
 				// PUT /posts/{id} with an empty categories list takes the post's categories away.
 				'update_clears_categories' => true,
+				// PUT /posts/{id} leaves every stored field that it doesn't name as it is.
+				'update_keeps_fields'      => true,
 			),
 			200
 		);
