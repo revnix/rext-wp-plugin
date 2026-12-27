@@ -396,7 +396,9 @@ class Rext_AI_Posts {
 		return $this->keep_stored_fields(
 			$update_data,
 			function () use ( $update_data ) {
-				return wp_update_post( wp_slash( $update_data ), true );
+				// Left out, WordPress takes the stored template along, and answers with an error when the
+				// theme doesn't have it, with half of the update written. Empty, it isn't looked at.
+				return wp_update_post( wp_slash( $update_data + array( 'page_template' => '' ) ), true );
 			}
 		);
 	}
@@ -409,14 +411,19 @@ class Rext_AI_Posts {
 	 * @return mixed What the save returns.
 	 */
 	public function keep_stored_fields( $update_data, $save ) {
-		$stored = get_post( $update_data['ID'], ARRAY_A );
-
-		$keep = function ( $fields, $postarr ) use ( &$keep, $stored, $update_data ) {
+		$keep = function ( $fields, $postarr ) use ( &$keep, $update_data ) {
 			// A site's own code can save another post on the way, or this one again after it.
 			if ( (int) $postarr['ID'] !== $update_data['ID'] ) {
 				return $fields;
 			}
 			remove_filter( 'wp_insert_post_data', $keep, PHP_INT_MIN );
+
+			// As it is stored now: another request may have saved the post since this one read it.
+			wp_cache_delete( $update_data['ID'], 'posts' );
+			$stored = get_post( $update_data['ID'], ARRAY_A );
+			if ( ! $stored ) {
+				return $fields;
+			}
 
 			$kept = $this->fields_to_keep( $stored, $update_data, $fields['post_status'] );
 			return array_merge( $fields, array_intersect_key( wp_slash( $kept ), $fields ) );
@@ -424,10 +431,11 @@ class Rext_AI_Posts {
 
 		// Before the site's own filters, which have the last word as in any other save.
 		add_filter( 'wp_insert_post_data', $keep, PHP_INT_MIN, 2 );
-		$result = $save();
-		remove_filter( 'wp_insert_post_data', $keep, PHP_INT_MIN );
-
-		return $result;
+		try {
+			return $save();
+		} finally {
+			remove_filter( 'wp_insert_post_data', $keep, PHP_INT_MIN );
+		}
 	}
 
 	/**

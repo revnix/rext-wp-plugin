@@ -146,7 +146,7 @@ class Test_Rext_AI_Pages extends Rext_AI_Test_Case {
 				'link'      => home_url( '/?page_id=' . $page->ID ),
 				'edit_link' => admin_url( 'post.php?post=' . $page->ID . '&action=edit' ),
 			),
-			$answer
+			$this->without_state( $answer )
 		);
 		$this->assertSame( 'page', $page->post_type );
 		$this->assertSame( 'draft', $page->post_status );
@@ -590,7 +590,7 @@ class Test_Rext_AI_Pages extends Rext_AI_Test_Case {
 				'post_type'       => 'page',
 				'rext_content_id' => 'c0ffee00-1111-2222-3333-444455556666',
 			),
-			$response->get_data()
+			$this->without_state( $response->get_data() )
 		);
 
 		wp_publish_post( $page->ID );
@@ -609,7 +609,7 @@ class Test_Rext_AI_Pages extends Rext_AI_Test_Case {
 
 		$answer = $this->call( 'GET', '/pages/' . $page_id )->get_data();
 
-		$this->assertSame( array( 'success', 'id', 'status', 'link', 'post_type', 'rext_content_id' ), array_keys( $answer ) );
+		$this->assertSame( array( 'success', 'id', 'status', 'link', 'post_type', 'rext_content_id', 'modified_gmt', 'version' ), array_keys( $answer ) );
 		$this->assertSame( '', $answer['rext_content_id'] );
 	}
 

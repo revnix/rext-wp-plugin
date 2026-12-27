@@ -74,11 +74,13 @@ class Rext_AI_Pages {
 	 * Update a page of Rext AI's that is still a draft
 	 *
 	 * Takes the fields a create takes, and changes only those it is sent. The content id has to be the
-	 * page's own.
+	 * page's own. With if_version, the page has to be as it was when an answer gave that version:
+	 * somebody may have worked on it in WordPress since.
 	 *
 	 * @param int        $page_id The page ID.
 	 * @param array|null $data    Page data from the API request.
 	 * @return array|WP_Error Page data on success, WP_Error on failure.
+	 * @throws RuntimeException Only one of another plugin's.
 	 */
 	public function update_page( $page_id, $data ) {
 		$data = is_array( $data ) ? $data : array();
@@ -94,8 +96,39 @@ class Rext_AI_Pages {
 		if ( is_wp_error( $fields ) ) {
 			return $fields;
 		}
+		$unchanged = $this->check_version( $page_id, $data );
+		if ( is_wp_error( $unchanged ) ) {
+			return $unchanged;
+		}
 
-		$result = rext_ai()->posts->update_post( $page_id, $fields + array( 'rext_content_id' => $content_id ) );
+		// And once more where WordPress is about to write: somebody may save the page in between.
+		$refusal = null;
+		$look    = function ( $post_id ) use ( &$look, &$refusal, $page_id, $content_id, $data ) {
+			if ( (int) $post_id !== $page_id ) {
+				return;
+			}
+			remove_action( 'pre_post_update', $look, PHP_INT_MAX );
+
+			$unchanged = $this->check_version( $page_id, $data );
+			$allowed   = $this->check_own_draft( $page_id, $content_id );
+			$refusal   = is_wp_error( $allowed ) ? $allowed : $unchanged;
+			if ( is_wp_error( $refusal ) ) {
+				// The only way to keep WordPress from writing here.
+				throw new RuntimeException( 'The page is left as it is.' );
+			}
+		};
+		add_action( 'pre_post_update', $look, PHP_INT_MAX );
+		try {
+			$result = rext_ai()->posts->update_post( $page_id, $fields + array( 'rext_content_id' => $content_id ) );
+		} catch ( RuntimeException $stopped ) {
+			if ( ! is_wp_error( $refusal ) ) {
+				// Another plugin's.
+				throw $stopped;
+			}
+			return $refusal;
+		} finally {
+			remove_action( 'pre_post_update', $look, PHP_INT_MAX );
+		}
 
 		return is_wp_error( $result ) ? $result : $this->describe( $page_id );
 	}
@@ -160,6 +193,7 @@ class Rext_AI_Pages {
 	 * @return true|WP_Error
 	 */
 	public function check_own_draft( $page_id, $content_id = null ) {
+		$this->forget( $page_id );
 		$stored = $this->is_page( $page_id ) ? (string) get_post_meta( $page_id, self::CONTENT_ID_META, true ) : '';
 		$named  = is_string( $content_id ) || is_int( $content_id ) ? sanitize_text_field( (string) $content_id ) : '';
 
@@ -178,6 +212,80 @@ class Rext_AI_Pages {
 			'page_not_rext_ai_draft',
 			__( 'Rext AI only changes a page that it created itself and that is still a draft.', 'rext-ai-publisher' ),
 			array( 'status' => 409 )
+		);
+	}
+
+	/**
+	 * Check that a page still has the version a request names
+	 *
+	 * @param int   $page_id The page ID.
+	 * @param array $data    Data as sent. An empty version is refused, never taken for none.
+	 * @return true|WP_Error
+	 */
+	private function check_version( $page_id, $data ) {
+		if ( ! array_key_exists( 'if_version', $data ) ) {
+			return true;
+		}
+		if ( ! is_string( $data['if_version'] ) || '' === $data['if_version'] ) {
+			return $this->invalid_field( 'if_version' );
+		}
+
+		$now = $this->read_state( $page_id );
+		if ( $now['version'] === $data['if_version'] ) {
+			return true;
+		}
+
+		Rext_AI_Logger::warning( 'Page left as it is: changed on the site', array( 'post_id' => $page_id ) );
+
+		return new WP_Error(
+			'page_changed',
+			__( 'The page was changed on the site since Rext AI last read it, so nothing was written.', 'rext-ai-publisher' ),
+			array(
+				'status' => 409,
+				'page'   => $now,
+			)
+		);
+	}
+
+	/**
+	 * Have a page read from the database next: another request may have saved it since this one read it
+	 *
+	 * @param int $page_id The page ID.
+	 */
+	private function forget( $page_id ) {
+		wp_cache_delete( $page_id, 'posts' );
+		wp_cache_delete( $page_id, 'post_meta' );
+	}
+
+	/**
+	 * Read when a page was last saved, and its version
+	 *
+	 * The version is made of what an update can write over: the title, text, slug, featured image, search
+	 * title, search description and focus keyword, as they are stored. A save that changes none of them
+	 * leaves it. Only its being the same or another means something.
+	 *
+	 * @param int $page_id The page ID.
+	 * @return array The modified_gmt, in the form of WordPress's own API, and the version.
+	 */
+	private function read_state( $page_id ) {
+		$this->forget( $page_id );
+		$page = get_post( $page_id );
+		$seo  = rext_ai()->seo->get_meta( $page_id );
+
+		$date = $page->post_modified_gmt;
+		if ( '0000-00-00 00:00:00' === $date ) {
+			// WordPress leaves it empty on a draft that wasn't saved again since it was made.
+			$date = get_gmt_from_date( $page->post_modified );
+		}
+
+		$parts = array( $page->post_title, $page->post_content, $page->post_name, (string) get_post_thumbnail_id( $page_id ) );
+		foreach ( array( 'meta_title', 'meta_description', 'focus_keyword' ) as $name ) {
+			$parts[] = (string) ( $seo['data'][ $name ] ?? '' );
+		}
+
+		return array(
+			'modified_gmt' => str_replace( ' ', 'T', $date ),
+			'version'      => md5( serialize( $parts ) ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- Only hashed: JSON has no form for text that isn't UTF-8.
 		);
 	}
 
@@ -255,13 +363,15 @@ class Rext_AI_Pages {
 	 * @return array
 	 */
 	private function describe( $page_id ) {
+		$state = $this->read_state( $page_id );
+
 		return array(
 			'id'        => $page_id,
 			'status'    => get_post_status( $page_id ),
 			'link'      => get_permalink( $page_id ),
 			// WordPress's get_edit_post_link() is empty here: a request with the API key has no user.
 			'edit_link' => admin_url( 'post.php?post=' . $page_id . '&action=edit' ),
-		);
+		) + $state;
 	}
 
 	/**
@@ -359,7 +469,7 @@ class Rext_AI_Pages {
 	}
 
 	/**
-	 * Get a page's status, address and content id
+	 * Get a page's status, address, content id, version and when it was last saved
 	 *
 	 * @param int $page_id The page ID.
 	 * @return array|WP_Error Page data on success, WP_Error when it isn't a page or is in the trash.
@@ -376,7 +486,7 @@ class Rext_AI_Pages {
 			'link'            => get_permalink( $page ),
 			'post_type'       => 'page',
 			'rext_content_id' => (string) get_post_meta( $page->ID, self::CONTENT_ID_META, true ),
-		);
+		) + $this->read_state( $page->ID );
 	}
 
 	/**

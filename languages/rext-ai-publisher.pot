@@ -644,3 +644,7 @@ msgstr ""
 #: includes/class-rext-ai-pages.php
 msgid "Rext AI only changes a page that it created itself and that is still a draft."
 msgstr ""
+
+#: includes/class-rext-ai-pages.php
+msgid "The page was changed on the site since Rext AI last read it, so nothing was written."
+msgstr ""

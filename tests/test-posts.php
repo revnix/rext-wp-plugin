@@ -382,6 +382,37 @@ class Test_Rext_AI_Posts extends Rext_AI_Test_Case {
 		}
 	}
 
+	public function test_a_field_saved_by_another_request_meanwhile_stays() {
+		$change = function ( $is_empty ) use ( &$change ) {
+			global $wpdb;
+			// Once: the post's revision is saved after it.
+			remove_filter( 'wp_insert_post_empty_content', $change );
+			$wpdb->update(
+				$wpdb->posts,
+				array(
+					'post_excerpt' => 'Theirs',
+					'post_status'  => 'private',
+				),
+				array( 'ID' => $this->post_id )
+			);
+			return $is_empty;
+		};
+		add_filter( 'wp_insert_post_empty_content', $change );
+
+		$this->update( array( 'title' => 'Bins' ) );
+
+		$this->assertSame( array( 'Bins', 'Theirs', 'private' ), array( $this->row()['post_title'], $this->row()['post_excerpt'], $this->row()['post_status'] ) );
+	}
+
+	public function test_a_template_the_theme_does_not_have_stops_no_update_and_stays() {
+		// As after the site changed its theme.
+		update_post_meta( $this->post_id, '_wp_page_template', 'full-width.php' );
+
+		$this->assertSame( 'Bins', $this->update( array( 'title' => 'Bins' ) )['title'] );
+
+		$this->assertSame( 'full-width.php', get_post_meta( $this->post_id, '_wp_page_template', true ) );
+	}
+
 	public function test_the_status_a_post_has_already_changes_nothing_else() {
 		// Rext AI sends it with every full update.
 		$this->store_fields( array( 'post_status' => 'publish' ) );

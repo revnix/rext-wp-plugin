@@ -551,7 +551,8 @@ class Rext_AI_API {
 					'media_upload'    => true,
 					'scheduled_posts' => true,
 					'pages'           => true,
-					// Only Rext AI's own drafts are changed, and a repeated create finds its page.
+					// Only Rext AI's own drafts are changed, and with if_version only while nobody else changed
+					// them. A repeated create finds its page.
 					'page_guards'     => true,
 				),
 				// PUT /posts/{id} takes json_ld.
@@ -802,12 +803,13 @@ class Rext_AI_API {
 	 */
 	private function page_response( $result, $status ) {
 		if ( is_wp_error( $result ) ) {
+			$error_data = $result->get_error_data();
 			return new WP_REST_Response(
 				array(
 					'success' => false,
 					'message' => $result->get_error_message(),
 					'code'    => $result->get_error_code(),
-				),
+				) + ( $error_data['page'] ?? array() ),
 				$this->get_error_status( $result )
 			);
 		}

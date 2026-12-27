@@ -63,4 +63,18 @@ abstract class Rext_AI_Test_Case extends WP_UnitTestCase {
 	protected function set_permission( $permission, $allowed ) {
 		update_option( 'rext_ai_permissions', array_merge( get_option( 'rext_ai_permissions' ), array( $permission => $allowed ) ) );
 	}
+
+	/**
+	 * Take a page's version and date out of an answer, once they are there in their form.
+	 *
+	 * @param array $answer The answer.
+	 * @return array
+	 */
+	protected function without_state( $answer ) {
+		$this->assertMatchesRegularExpression( '/^[0-9a-f]{32}$/', $answer['version'] );
+		$this->assertMatchesRegularExpression( '/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/', $answer['modified_gmt'] );
+		unset( $answer['version'], $answer['modified_gmt'] );
+
+		return $answer;
+	}
 }
