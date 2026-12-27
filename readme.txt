@@ -124,6 +124,7 @@ Go to **Rext AI > Activity Log** to see all API activity. You can filter by leve
 * Rext AI can change the author of a post it updates, to a user of your site who can write posts. A post keeps its author when Rext AI names none, or one your site doesn't have
 * Rext AI can take the categories away from a post it updates. WordPress then files the post under your default category
 * An update changes only what Rext AI sends. Everything else of the post stays exactly as it is, such as an embed or a script you added to its text. Before, any update could remove those
+* Backslashes arrive on your site as they were written, for example in code samples and Windows paths. Before, they were taken away. A post that is on your site already is put right when Rext AI sends its text again
 * A draft without a date that is scheduled through the API waits for its date. Before, it was published at once
 * The API reports that changing the author, taking the categories away and keeping what isn't sent are supported
 
