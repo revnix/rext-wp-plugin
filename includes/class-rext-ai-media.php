@@ -177,25 +177,25 @@ class Rext_AI_Media {
 			return $attachment_id;
 		}
 
-		// Update attachment metadata if provided.
+		// Update attachment metadata if provided. WordPress takes one level of backslashes away.
 		if ( ! empty( $params['title'] ) ) {
 			wp_update_post(
 				array(
 					'ID'         => $attachment_id,
-					'post_title' => sanitize_text_field( $params['title'] ),
+					'post_title' => wp_slash( sanitize_text_field( $params['title'] ) ),
 				)
 			);
 		}
 
 		if ( ! empty( $params['alt_text'] ) ) {
-			update_post_meta( $attachment_id, '_wp_attachment_image_alt', sanitize_text_field( $params['alt_text'] ) );
+			update_post_meta( $attachment_id, '_wp_attachment_image_alt', wp_slash( sanitize_text_field( $params['alt_text'] ) ) );
 		}
 
 		if ( ! empty( $params['caption'] ) ) {
 			wp_update_post(
 				array(
 					'ID'           => $attachment_id,
-					'post_excerpt' => sanitize_textarea_field( $params['caption'] ),
+					'post_excerpt' => wp_slash( sanitize_textarea_field( $params['caption'] ) ),
 				)
 			);
 		}
@@ -204,7 +204,7 @@ class Rext_AI_Media {
 			wp_update_post(
 				array(
 					'ID'           => $attachment_id,
-					'post_content' => sanitize_textarea_field( $params['description'] ),
+					'post_content' => wp_slash( sanitize_textarea_field( $params['description'] ) ),
 				)
 			);
 		}
@@ -364,7 +364,7 @@ class Rext_AI_Media {
 		);
 
 		// Insert attachment.
-		$attachment_id = wp_insert_attachment( $attachment, $file_path );
+		$attachment_id = wp_insert_attachment( wp_slash( $attachment ), $file_path );
 
 		if ( is_wp_error( $attachment_id ) ) {
 			return $attachment_id;
@@ -376,7 +376,7 @@ class Rext_AI_Media {
 
 		// Set alt text if provided.
 		if ( ! empty( $params['alt_text'] ) ) {
-			update_post_meta( $attachment_id, '_wp_attachment_image_alt', sanitize_text_field( $params['alt_text'] ) );
+			update_post_meta( $attachment_id, '_wp_attachment_image_alt', wp_slash( sanitize_text_field( $params['alt_text'] ) ) );
 		}
 
 		// Attach to post if specified.

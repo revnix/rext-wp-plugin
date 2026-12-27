@@ -346,7 +346,7 @@ class Rext_AI_SEO {
 				}
 			}
 
-			update_post_meta( $post_id, $meta_key, $sanitized_value );
+			update_post_meta( $post_id, $meta_key, wp_slash( $sanitized_value ) );
 			$updated[ $standard_field ] = $sanitized_value;
 		}
 

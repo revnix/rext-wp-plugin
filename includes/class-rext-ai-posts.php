@@ -81,8 +81,8 @@ class Rext_AI_Posts {
 			}
 		}
 
-		// Insert post.
-		$post_id = wp_insert_post( $post_data, true );
+		// Insert post. WordPress takes one level of backslashes away from what it is given.
+		$post_id = wp_insert_post( wp_slash( $post_data ), true );
 
 		if ( is_wp_error( $post_id ) ) {
 			Rext_AI_Logger::error(
@@ -105,7 +105,7 @@ class Rext_AI_Posts {
 			$tags = is_array( $data['tags'] )
 				? array_map( 'sanitize_text_field', $data['tags'] )
 				: sanitize_text_field( $data['tags'] );
-			wp_set_post_tags( $post_id, $tags );
+			wp_set_post_tags( $post_id, wp_slash( $tags ) );
 		}
 
 		// Handle featured image.
@@ -134,7 +134,7 @@ class Rext_AI_Posts {
 		}
 
 		// Store Rext AI meta.
-		update_post_meta( $post_id, '_rext_ai_content_id', $rext_content_id );
+		update_post_meta( $post_id, '_rext_ai_content_id', wp_slash( $rext_content_id ) );
 		update_post_meta( $post_id, '_rext_ai_created', current_time( 'mysql' ) );
 
 		// Track in custom table.
@@ -299,7 +299,7 @@ class Rext_AI_Posts {
 			$tags = is_array( $data['tags'] )
 				? array_map( 'sanitize_text_field', $data['tags'] )
 				: sanitize_text_field( $data['tags'] );
-			wp_set_post_tags( $post_id, $tags );
+			wp_set_post_tags( $post_id, wp_slash( $tags ) );
 		}
 
 		// Handle featured image.
@@ -377,7 +377,7 @@ class Rext_AI_Posts {
 
 		// Before the site's own filters, which have the last word as in any other save.
 		add_filter( 'wp_insert_post_data', $keep, PHP_INT_MIN, 2 );
-		$result = wp_update_post( $update_data, true );
+		$result = wp_update_post( wp_slash( $update_data ), true );
 		remove_filter( 'wp_insert_post_data', $keep, PHP_INT_MIN );
 
 		return $result;
@@ -698,12 +698,12 @@ class Rext_AI_Posts {
 				}
 			} else {
 				// It's a name - find or create.
-				$term = get_term_by( 'name', $category, 'category' );
+				$term = get_term_by( 'name', wp_slash( $category ), 'category' );
 				if ( $term ) {
 					$category_ids[] = $term->term_id;
 				} else {
 					// Create new category.
-					$result = wp_insert_term( sanitize_text_field( $category ), 'category' );
+					$result = wp_insert_term( wp_slash( sanitize_text_field( $category ) ), 'category' );
 					if ( ! is_wp_error( $result ) ) {
 						$category_ids[] = $result['term_id'];
 						Rext_AI_Logger::info( 'Category created', array( 'name' => $category ) );
