@@ -18,11 +18,12 @@ class Test_Rext_AI_API extends Rext_AI_Test_Case {
 		$this->assertTrue( $response->get_data()['features']['media_upload'] );
 	}
 
-	public function test_capabilities_reports_the_author_and_the_categories_of_an_update_apart() {
+	public function test_capabilities_reports_what_an_update_can_do_one_by_one() {
 		$capabilities = $this->call( 'GET', '/capabilities' )->get_data();
 
 		$this->assertTrue( $capabilities['update_author'] );
 		$this->assertTrue( $capabilities['update_clears_categories'] );
+		$this->assertTrue( $capabilities['update_keeps_fields'] );
 	}
 
 	public function test_authors_have_the_address_of_their_archive() {

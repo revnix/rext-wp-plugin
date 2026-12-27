@@ -254,28 +254,62 @@ class Test_Rext_AI_Posts extends Rext_AI_Test_Case {
 	// ========== What stays ==========
 
 	/**
+	 * Store the post's fields past WordPress's filters, as an administrator's save does.
+	 *
+	 * @param array $fields Columns.
+	 */
+	private function store_fields( $fields ) {
+		global $wpdb;
+		$wpdb->update(
+			$wpdb->posts,
+			array_merge(
+				array(
+					'post_date'         => '2025-03-01 08:00:00',
+					'post_date_gmt'     => '2025-03-01 08:00:00',
+					'post_modified'     => '2025-03-02 08:00:00',
+					'post_modified_gmt' => '2025-03-02 08:00:00',
+					'post_name'         => 'worms-at-home',
+					'post_title'        => 'Worm bins <script>1</script>',
+					'post_excerpt'      => 'Worms & <iframe src="https://example.org/e"></iframe> "bins"',
+					'post_content'      => 'C:\new <iframe src="https://example.org/video"></iframe><script>let a = "\\\\n";</script>',
+					'post_password'     => 'secret',
+					'comment_status'    => 'open',
+					'menu_order'        => 4,
+				),
+				$fields
+			),
+			array( 'ID' => $this->post_id )
+		);
+		clean_post_cache( $this->post_id );
+	}
+
+	/**
 	 * Posts WordPress would change when it saves them again without a user.
 	 *
 	 * @return array[]
 	 */
 	public function data_posts() {
-		$soon = gmdate( 'Y-m-d H:i:s', time() + WEEK_IN_SECONDS );
+		$soon     = gmdate( 'Y-m-d H:i:s', time() + WEEK_IN_SECONDS );
+		$floating = array( 'post_date_gmt' => '0000-00-00 00:00:00' );
 
 		return array(
-			'a published post' => array( array( 'post_status' => 'publish' ) ),
-			'a private post'   => array( array( 'post_status' => 'private' ) ),
-			'a waiting post'   => array( array( 'post_status' => 'pending' ) ),
-			'a draft'          => array(
-				array(
-					'post_status'   => 'draft',
-					'post_date_gmt' => '0000-00-00 00:00:00',
-				),
-			),
-			'a scheduled post' => array(
+			'a published post'    => array( array( 'post_status' => 'publish' ) ),
+			'a private post'      => array( array( 'post_status' => 'private' ) ),
+			'a pending post'      => array( array( 'post_status' => 'pending' ) + $floating ),
+			'a draft'             => array( array( 'post_status' => 'draft' ) + $floating ),
+			'a draft with a date' => array( array( 'post_status' => 'draft' ) ),
+			'a scheduled post'    => array(
 				array(
 					'post_status'   => 'future',
 					'post_date'     => $soon,
 					'post_date_gmt' => $soon,
+				),
+			),
+			'a post in the trash' => array( array( 'post_status' => 'trash' ) ),
+			'a page'              => array(
+				array(
+					'post_status' => 'publish',
+					'post_type'   => 'page',
 				),
 			),
 		);
@@ -286,8 +320,8 @@ class Test_Rext_AI_Posts extends Rext_AI_Test_Case {
 	 *
 	 * @param array $fields The post's fields.
 	 */
-	public function test_everything_else_stays_when_only_the_author_or_the_categories_change( $fields ) {
-		global $wpdb;
+	public function test_an_update_changes_only_the_fields_it_names( $fields ) {
+		$this->set_permission( 'create_pages', true );
 		$article = array(
 			'@context' => 'https://schema.org',
 			'@type'    => 'Article',
@@ -298,45 +332,197 @@ class Test_Rext_AI_Posts extends Rext_AI_Test_Case {
 			),
 		);
 		$this->update( array( 'json_ld' => $article ) );
-		// Written past WordPress's filters, as an administrator can.
-		$wpdb->update(
-			$wpdb->posts,
-			array_merge(
-				array(
-					'post_date'         => '2025-03-01 08:00:00',
-					'post_date_gmt'     => '2025-03-01 08:00:00',
-					'post_modified'     => '2025-03-02 08:00:00',
-					'post_modified_gmt' => '2025-03-02 08:00:00',
-					'post_name'         => 'worms-at-home',
-					'post_excerpt'      => 'Worms & "bins"',
-					'post_content'      => 'C:\new <iframe src="https://example.org/video"></iframe><script>let a = "\\\\n";</script>',
-				),
-				$fields
-			),
-			array( 'ID' => $this->post_id )
-		);
-		clean_post_cache( $this->post_id );
-		$changing = array( 'post_author', 'post_modified', 'post_modified_gmt' );
-		$before   = $this->row( $changing );
 
+		// What Rext AI sends without the text, and the columns that each may change.
 		$bodies = array(
-			array( 'update_author' => $this->jonas ),
-			array( 'categories' => array() ),
-			// With the fields Rext AI adds to every update.
+			array( array( 'update_author' => $this->jonas ), array( 'post_author' ) ),
+			array( array( 'categories' => array() ), array() ),
+			array( array( 'tags' => array( 'bins' ) ), array() ),
+			array( array( 'seo' => array( 'meta_title' => 'Bins' ) ), array() ),
+			array( array( 'featured_media' => 0 ), array() ),
+			array( array( 'featured_image' => 0 ), array() ),
+			array( array( 'title' => 'Bins' ), array( 'post_title' ) ),
+			array( array( 'excerpt' => 'Short.' ), array( 'post_excerpt' ) ),
+			array( array( 'excerpt' => '' ), array( 'post_excerpt' ) ),
+			array( array( 'slug' => 'bins' ), array( 'post_name' ) ),
+			array( array( 'content' => 'Bins.' ), array( 'post_content' ) ),
 			array(
-				'update_author'   => $this->maya,
-				'categories'      => array(),
-				'author'          => $this->maya,
-				'rext_content_id' => 'abc',
+				array(
+					'title'           => 'All',
+					'excerpt'         => 'All.',
+					'slug'            => 'all',
+					'update_author'   => $this->jonas,
+					'author'          => $this->maya,
+					'rext_content_id' => 'abc',
+				),
+				array( 'post_title', 'post_excerpt', 'post_name', 'post_author' ),
 			),
 		);
 		foreach ( $bodies as $body ) {
-			$this->update( $body );
-			$this->assertSame( $before, $this->row( $changing ), wp_json_encode( $body ) );
+			list( $sent, $named ) = $body;
+			$this->store_fields( $fields + array( 'post_author' => $this->maya ) );
+			$changing = array_flip( array_merge( $named, array( 'post_modified', 'post_modified_gmt' ) ) );
+			$before   = $this->row();
+
+			$this->update( $sent );
+
+			$after = $this->row();
+			$this->assertSame( array_diff_key( $before, $changing ), array_diff_key( $after, $changing ), wp_json_encode( $sent ) );
+			// Those named, and the modified date as in any update.
+			foreach ( array_keys( $changing ) as $column ) {
+				$this->assertNotSame( $before[ $column ], $after[ $column ], wp_json_encode( $sent ) );
+			}
 			$this->assertSame( $article, get_post_meta( $this->post_id, '_rext_ai_json_ld', true ) );
 		}
-		// As in any update.
-		$this->assertNotSame( '2025-03-02 08:00:00', $this->row()['post_modified'] );
+	}
+
+	public function test_the_status_a_post_has_already_changes_nothing_else() {
+		// Rext AI sends it with every full update.
+		$this->store_fields( array( 'post_status' => 'publish' ) );
+		$before = $this->row( array( 'post_modified', 'post_modified_gmt' ) );
+
+		$this->update( array( 'status' => 'publish' ) );
+
+		$this->assertSame( $before, $this->row( array( 'post_modified', 'post_modified_gmt' ) ) );
+	}
+
+	/**
+	 * Changes to a status that needs no date and no slug of the post's own.
+	 *
+	 * @return array[]
+	 */
+	public function data_to_a_draft() {
+		$soon = gmdate( 'Y-m-d H:i:s', time() + WEEK_IN_SECONDS );
+
+		return array(
+			'a pending post taken back'   => array( 'pending', 'draft', '2025-03-01 08:00:00', '0000-00-00 00:00:00' ),
+			'a draft sent for review'     => array( 'draft', 'pending', '2025-03-01 08:00:00', '0000-00-00 00:00:00' ),
+			'a published post taken back' => array( 'publish', 'draft', '2025-03-01 08:00:00', '2025-03-01 08:00:00' ),
+			'a scheduled post taken back' => array( 'future', 'draft', $soon, $soon ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_to_a_draft
+	 *
+	 * @param string $from     Status before.
+	 * @param string $to       Status sent.
+	 * @param string $date     The post's date.
+	 * @param string $date_gmt The post's date in GMT.
+	 */
+	public function test_a_post_made_a_draft_keeps_all_but_its_status( $from, $to, $date, $date_gmt ) {
+		$this->store_fields(
+			array(
+				'post_status'   => $from,
+				'post_date'     => $date,
+				'post_date_gmt' => $date_gmt,
+			)
+		);
+		$without = array( 'post_status', 'post_modified', 'post_modified_gmt' );
+		$before  = $this->row( $without );
+
+		$answer = $this->update( array( 'status' => $to ) );
+
+		$this->assertSame( $to, $answer['status'] );
+		$this->assertSame( $before, $this->row( $without ) );
+	}
+
+	public function test_a_draft_that_goes_out_gets_the_date_and_the_slug_wordpress_gives_it() {
+		self::factory()->post->create( array( 'post_name' => 'worms-at-home' ) );
+		$this->store_fields(
+			array(
+				'post_status'   => 'draft',
+				'post_date_gmt' => '0000-00-00 00:00:00',
+			)
+		);
+		$content = $this->row()['post_content'];
+
+		$this->update( array( 'status' => 'publish' ) );
+
+		$row = $this->row();
+		$this->assertSame( 'publish', $row['post_status'] );
+		$this->assertLessThan( 60, abs( time() - strtotime( $row['post_date_gmt'] . ' UTC' ) ) );
+		$this->assertSame( 'worms-at-home-2', $row['post_name'] );
+		$this->assertSame( $content, $row['post_content'] );
+	}
+
+	public function test_a_draft_without_a_slug_gets_one_when_it_goes_out() {
+		$this->store_fields(
+			array(
+				'post_status' => 'draft',
+				'post_name'   => '',
+				'post_title'  => 'Worm bins',
+			)
+		);
+
+		$this->update( array( 'status' => 'publish' ) );
+
+		$this->assertSame( 'worm-bins', $this->row()['post_name'] );
+		$this->assertSame( '2025-03-01 08:00:00', $this->row()['post_date'] );
+	}
+
+	public function test_a_schedule_sets_the_date_it_names() {
+		$this->store_fields(
+			array(
+				'post_status'   => 'draft',
+				'post_date_gmt' => '0000-00-00 00:00:00',
+			)
+		);
+		$soon = gmdate( 'Y-m-d H:i:s', time() + WEEK_IN_SECONDS );
+
+		$this->update(
+			array(
+				'status'         => 'future',
+				'scheduled_date' => $soon,
+			)
+		);
+
+		$this->assertSame( array( 'future', $soon ), array( $this->row()['post_status'], $this->row()['post_date'] ) );
+		$this->assertStringContainsString( '<iframe', $this->row()['post_content'] );
+	}
+
+	public function test_a_post_taken_out_of_the_trash_gets_its_slug_back() {
+		$slug = $this->row()['post_name'];
+		wp_trash_post( $this->post_id );
+		$this->assertNotSame( $slug, $this->row()['post_name'] );
+
+		$this->update( array( 'status' => 'draft' ) );
+
+		$this->assertSame( $slug, $this->row()['post_name'] );
+	}
+
+	public function test_a_post_made_private_loses_its_password_as_in_wordpress() {
+		$this->store_fields( array( 'post_status' => 'publish' ) );
+
+		$this->update( array( 'status' => 'private' ) );
+
+		$this->assertSame( array( 'private', '' ), array( $this->row()['post_status'], $this->row()['post_password'] ) );
+	}
+
+	public function test_the_sites_own_filters_have_the_last_word() {
+		$this->store_fields( array( 'post_content_filtered' => 'old source' ) );
+		$seen   = array();
+		$filter = function ( $fields ) use ( &$seen ) {
+			$seen[]               = $fields['post_content'];
+			$fields['menu_order'] = 9;
+			return $fields;
+		};
+		add_filter( 'wp_insert_post_data', $filter );
+
+		$this->update( array( 'title' => 'Bins' ) );
+
+		$this->assertSame( array( '9', 'old source' ), array( $this->row()['menu_order'], $this->row()['post_content_filtered'] ) );
+		$this->assertStringContainsString( '<iframe', $seen[0] );
+
+		// As code that writes posts in Markdown keeps the source of each text.
+		add_filter(
+			'content_filtered_save_pre',
+			function () {
+				return 'new source';
+			}
+		);
+		$this->update( array( 'content' => 'Bins.' ) );
+		$this->assertSame( 'new source', $this->row()['post_content_filtered'] );
 	}
 
 	public function test_what_the_sites_own_code_saves_on_the_way_is_left_alone() {
