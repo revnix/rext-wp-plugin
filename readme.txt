@@ -2,7 +2,7 @@
 Contributors: wpgrithq, rextai
 Tags: ai, content, publishing, automation, seo
 Requires at least: 5.6
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
 Stable tag: 1.2.0
 License: GPLv2 or later
@@ -131,6 +131,8 @@ Go to **Rext AI > Activity Log** to see all API activity. You can filter by leve
 * A post or page whose template your theme no longer has can be updated. Before, the update stopped half way
 * A draft without a date that is scheduled through the API waits for its date. Before, it was published at once
 * The API reports that changing the author, taking the categories away and keeping what isn't sent are supported
+* The plugin can be on your site in two folders, for example when it was first installed from a downloaded file. Only one copy runs: activating the newer one switches the other off, with the same API key and permissions. Before, that was a fatal error
+* Deleting an older copy while this one is active keeps the API key, the permissions, the activity log and what is stored with the posts. So does deleting this one while another is there. Before, they were removed
 
 = 1.1.0 =
 * Rext AI can send an article's structured data (JSON-LD) with a post update. The plugin checks it against a fixed list of fields, stores it with the post and prints it in the head of that post's own page
@@ -149,7 +151,7 @@ Go to **Rext AI > Activity Log** to see all API activity. You can filter by leve
 == Upgrade Notice ==
 
 = 1.2.0 =
-Lets Rext AI change the author of a post it updates, and take its categories away. Adds draft pages, off until you turn on "Allow Rext AI to save pages".
+An update from Rext AI no longer removes what you added to a post, such as a video, and backslashes in code samples arrive as written. Adds draft pages, off until you turn on "Allow Rext AI to save pages".
 
 = 1.1.0 =
 Adds an article's structured data to its page when no SEO or schema plugin is active.

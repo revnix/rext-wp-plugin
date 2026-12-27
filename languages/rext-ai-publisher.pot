@@ -648,3 +648,12 @@ msgstr ""
 #: includes/class-rext-ai-pages.php
 msgid "The page was changed on the site since Rext AI last read it, so nothing was written."
 msgstr ""
+
+#. translators: 1: Version number, 2: Folder of the plugin.
+#: includes/other-copies.php
+msgid "Rext AI Publisher %1$s is already active, from the folder \"%2$s\". Only one copy can be active. To use this one, deactivate that one first."
+msgstr ""
+
+#: includes/class-rext-ai.php
+msgid "This copy of Rext AI Publisher was not deleted: its uninstall.php could not be removed first, and would have deleted the API key and the settings of the active copy."
+msgstr ""

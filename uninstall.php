@@ -3,7 +3,7 @@
  * Rext AI Uninstall
  *
  * Fires when the plugin is uninstalled.
- * Removes all plugin data from the database.
+ * Removes all plugin data from the database, unless the site has the plugin in another folder too.
  *
  * @package Rext_AI
  * @since 1.0.0
@@ -14,11 +14,20 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
 
-/**
- * Clean up all plugin data.
+/*
+ * Clean up all plugin data. Without a name: WordPress can delete two copies of the plugin in one request.
  */
-function rext_ai_uninstall() {
+( static function () {
 	global $wpdb;
+
+	// Another copy, active or not, shares the data. The last one that is deleted removes it.
+	$copies = array( WPMU_PLUGIN_DIR . '/class-rext-ai.php' );
+	foreach ( array( WP_PLUGIN_DIR, WPMU_PLUGIN_DIR ) as $folder ) {
+		$copies = array_merge( $copies, (array) glob( $folder . '/*/class-rext-ai.php' ) );
+	}
+	if ( array_diff( array_filter( array_map( 'realpath', array_filter( $copies ) ) ), array( realpath( __DIR__ . '/class-rext-ai.php' ) ) ) ) {
+		return;
+	}
 
 	// Delete plugin options.
 	$options = array(
@@ -76,7 +85,4 @@ function rext_ai_uninstall() {
 			restore_current_blog();
 		}
 	}
-}
-
-// Run uninstall.
-rext_ai_uninstall();
+} )();
