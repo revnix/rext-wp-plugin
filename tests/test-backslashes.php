@@ -6,7 +6,7 @@
  */
 
 /**
- * Tests of POST /posts, PUT /posts/{id} and POST /seo-meta/{id} through the REST API.
+ * Tests of the routes that write posts, search fields and media, through the REST API.
  */
 class Test_Rext_AI_Backslashes extends Rext_AI_Test_Case {
 
@@ -38,9 +38,10 @@ class Test_Rext_AI_Backslashes extends Rext_AI_Test_Case {
 	}
 
 	/**
-	 * Forget the SEO plugin of the test.
+	 * Forget the SEO plugin and the files of the test.
 	 */
 	public function tear_down() {
+		$this->remove_added_uploads();
 		parent::tear_down();
 		rext_ai()->seo = new Rext_AI_SEO();
 	}
@@ -251,5 +252,134 @@ class Test_Rext_AI_Backslashes extends Rext_AI_Test_Case {
 				$this->assertSame( $value, $stored[ $name ] );
 			}
 		}
+	}
+
+	// ========== The images ==========
+
+	/**
+	 * Write a small image.
+	 *
+	 * @param string $path Where.
+	 */
+	private function write_image( $path ) {
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions, WordPress.WP.AlternativeFunctions
+		file_put_contents( $path, base64_decode( 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' ) );
+	}
+
+	/**
+	 * Answer each download with the image.
+	 */
+	private function serve_images() {
+		add_filter(
+			'pre_http_request',
+			function ( $answer, $args ) {
+				$this->write_image( $args['filename'] );
+				return array(
+					'headers'  => array(),
+					'body'     => '',
+					'response' => array( 'code' => 200 ),
+					'cookies'  => array(),
+				);
+			},
+			10,
+			2
+		);
+	}
+
+	/**
+	 * Get an image's fields with a text in each.
+	 *
+	 * @param string $text Text.
+	 * @return array
+	 */
+	private function image_fields( $text ) {
+		return array(
+			'title'       => 'Title ' . $text,
+			'alt_text'    => 'Alt ' . $text,
+			'caption'     => 'Caption ' . $text,
+			'description' => 'Description ' . $text,
+		);
+	}
+
+	/**
+	 * Check that an answer and the media library have the fields as they were sent.
+	 *
+	 * @param array $fields Fields.
+	 * @param array $answer The image as answered.
+	 */
+	private function assert_image( $fields, $answer ) {
+		clean_post_cache( $answer['id'] );
+		$image = get_post( $answer['id'] );
+
+		foreach ( $fields as $name => $value ) {
+			$this->assertSame( $value, $answer[ $name ] );
+		}
+		$this->assertSame(
+			$fields,
+			array(
+				'title'       => $image->post_title,
+				'alt_text'    => get_post_meta( $image->ID, '_wp_attachment_image_alt', true ),
+				'caption'     => $image->post_excerpt,
+				'description' => $image->post_content,
+			)
+		);
+		// The one Rext AI reads before it uses the image again.
+		$this->assertSame( $fields['alt_text'], $this->call( 'GET', '/media/' . $image->ID )->get_data()['data']['alt_text'] );
+	}
+
+	/**
+	 * @dataProvider data_texts
+	 *
+	 * @param string $text Text.
+	 */
+	public function test_an_uploaded_image_has_them_as_they_were_sent( $text ) {
+		// The part after WordPress took the file, as it takes none that a running request didn't upload.
+		$file = wp_upload_dir()['path'] . '/heap.png';
+		$this->write_image( $file );
+		$uploaded = array(
+			'file' => $file,
+			'url'  => wp_upload_dir()['url'] . '/heap.png',
+			'type' => 'image/png',
+		);
+		// With its post, for which the image is saved once more.
+		$post   = $this->send( array( 'title' => 'Paths' ) );
+		$params = $this->image_fields( $text ) + array( 'post_id' => $post->ID );
+		$create = function () use ( $uploaded, $params ) {
+			return $this->create_attachment( $uploaded, $params );
+		};
+
+		$id = $create->call( rext_ai()->media );
+
+		$this->assert_image( $this->image_fields( $text ), rext_ai()->media->get_single_media( $id ) );
+		$this->assertSame( $post->ID, get_post( $id )->post_parent );
+	}
+
+	/**
+	 * @dataProvider data_texts
+	 *
+	 * @param string $text Text.
+	 */
+	public function test_an_image_by_its_address_has_them_as_they_were_sent( $text ) {
+		$this->serve_images();
+
+		$response = $this->call( 'POST', '/media/upload-from-url', $this->image_fields( $text ) + array( 'url' => 'https://files.example.org/heap.png' ) );
+
+		$this->assertSame( 201, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assert_image( $this->image_fields( $text ), $response->get_data()['data'] );
+	}
+
+	public function test_a_featured_image_by_its_address_goes_with_a_text_that_has_them() {
+		$this->serve_images();
+		$fields = $this->fields( 'C:\new' );
+		$image  = array( 'featured_image_url' => 'https://files.example.org/heap.png' );
+
+		$post = $this->send( $fields + $image );
+		$this->assert_stored( $fields, $post );
+		$first = get_post_thumbnail_id( $post );
+		$this->assertStringStartsWith( 'heap', get_post( $first )->post_title );
+
+		$this->assert_stored( $fields, $this->send( $image, $post->ID ) );
+		$this->assertNotSame( $first, get_post_thumbnail_id( $post ) );
+		$this->assertStringStartsWith( 'heap', get_post( get_post_thumbnail_id( $post ) )->post_title );
 	}
 }
