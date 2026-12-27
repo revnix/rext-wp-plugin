@@ -3,7 +3,7 @@
  * Plugin Name: Rext AI Publisher
  * Plugin URI: https://rext.ai
  * Description: Seamlessly publish content from Rext AI directly to your WordPress site. Supports all major SEO plugins.
- * Version: 1.1.0
+ * Version: 1.2.0
  * Author: Rext AI Team
  * Author URI: https://wpgrit.com
  * License: GPL v2 or later
@@ -22,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Plugin constants.
-define( 'REXT_AI_VERSION', '1.1.0' );
+define( 'REXT_AI_VERSION', '1.2.0' );
 define( 'REXT_AI_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'REXT_AI_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'REXT_AI_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
