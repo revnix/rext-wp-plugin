@@ -70,6 +70,23 @@ class Rext_AI_API {
 
 		// Utility endpoints.
 		$this->register_utility_routes();
+
+		add_filter( 'rest_post_dispatch', array( $this, 'send_retry_after' ) );
+	}
+
+	/**
+	 * Tell a request that is over the limit in how many seconds it can come back
+	 *
+	 * @param WP_REST_Response $response The answer.
+	 * @return WP_REST_Response
+	 */
+	public function send_retry_after( $response ) {
+		$data = $response->get_data();
+		if ( 429 === $response->get_status() && is_array( $data ) && 'rext_ai_rate_limited' === ( $data['code'] ?? '' ) ) {
+			$response->header( 'Retry-After', (string) $data['data']['retry_after'] );
+		}
+
+		return $response;
 	}
 
 	/**

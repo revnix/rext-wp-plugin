@@ -42,10 +42,17 @@ class Rext_AI_Auth {
 	private $signature_tolerance = 300;
 
 	/**
+	 * What the rate limit said to each request so far
+	 *
+	 * @var SplObjectStorage
+	 */
+	private $counted;
+
+	/**
 	 * Constructor
 	 */
 	public function __construct() {
-		// Initialize any needed hooks.
+		$this->counted = new SplObjectStorage();
 	}
 
 	/**
@@ -92,10 +99,13 @@ class Rext_AI_Auth {
 			);
 		}
 
-		// Check rate limit.
-		$rate_check = $this->check_rate_limit();
-		if ( is_wp_error( $rate_check ) ) {
-			return $rate_check;
+		// Check rate limit. Once for a request: WordPress asks again for each method of the route, for the
+		// Allow header of the answer.
+		if ( ! isset( $this->counted[ $request ] ) ) {
+			$this->counted[ $request ] = $this->check_rate_limit();
+		}
+		if ( is_wp_error( $this->counted[ $request ] ) ) {
+			return $this->counted[ $request ];
 		}
 
 		// Optional: Verify request signature.
@@ -154,28 +164,21 @@ class Rext_AI_Auth {
 	}
 
 	/**
-	 * Check rate limit
+	 * Count a request, unless the limit is reached
+	 *
+	 * Two requests at once can both read the same count, and then count as one.
 	 *
 	 * @return bool|WP_Error True if within limits, WP_Error if exceeded.
 	 */
 	private function check_rate_limit() {
-		$ip            = $this->get_client_ip();
-		$transient_key = 'rext_ai_rate_' . md5( $ip );
+		$window = $this->get_rate_window();
 
-		$current = get_transient( $transient_key );
-
-		if ( false === $current ) {
-			// First request in this window.
-			set_transient( $transient_key, 1, $this->rate_window );
-			return true;
-		}
-
-		if ( $current >= $this->rate_limit ) {
+		if ( $window['count'] >= $this->rate_limit ) {
 			Rext_AI_Logger::warning(
 				'Rate limit exceeded',
 				array(
-					'ip'       => $ip,
-					'requests' => $current,
+					'ip'       => $this->get_client_ip(),
+					'requests' => $window['count'],
 					'limit'    => $this->rate_limit,
 				)
 			);
@@ -184,17 +187,57 @@ class Rext_AI_Auth {
 				__( 'Rate limit exceeded. Please try again later.', 'rext-ai-publisher' ),
 				array(
 					'status'                => 429,
-					'retry_after'           => $this->rate_window,
+					'retry_after'           => $window['left'],
 					'x-ratelimit-limit'     => $this->rate_limit,
 					'x-ratelimit-remaining' => 0,
 				)
 			);
 		}
 
-		// Increment counter.
-		set_transient( $transient_key, $current + 1, $this->rate_window );
+		set_transient(
+			$this->get_rate_key(),
+			array(
+				'count' => $window['count'] + 1,
+				'start' => $window['start'],
+			),
+			$window['left']
+		);
 
 		return true;
+	}
+
+	/**
+	 * Get the window that is running for the caller, or a new one
+	 *
+	 * It ends a minute after its first request. The start is stored with the count, since each time a
+	 * transient is stored its own time starts again.
+	 *
+	 * @return array The requests counted, the start as a Unix time, and the seconds left: 1 or more.
+	 */
+	private function get_rate_window() {
+		$now    = time();
+		$stored = get_transient( $this->get_rate_key() );
+		$age    = is_array( $stored ) ? $now - $stored['start'] : -1;
+		if ( $age < 0 || $age >= $this->rate_window ) {
+			$stored = array(
+				'count' => 0,
+				'start' => $now,
+			);
+			$age    = 0;
+		}
+
+		return $stored + array( 'left' => $this->rate_window - $age );
+	}
+
+	/**
+	 * Get the name of the transient that counts the caller's requests
+	 *
+	 * Not the name that versions before 1.2.0 use: they store a number there.
+	 *
+	 * @return string
+	 */
+	private function get_rate_key() {
+		return 'rext_ai_window_' . md5( $this->get_client_ip() );
 	}
 
 	/**
@@ -402,15 +445,7 @@ class Rext_AI_Auth {
 	 * @return int Remaining requests in current window.
 	 */
 	public function get_rate_limit_remaining() {
-		$ip            = $this->get_client_ip();
-		$transient_key = 'rext_ai_rate_' . md5( $ip );
-		$current       = get_transient( $transient_key );
-
-		if ( false === $current ) {
-			return $this->rate_limit;
-		}
-
-		return max( 0, $this->rate_limit - $current );
+		return max( 0, $this->rate_limit - $this->get_rate_window()['count'] );
 	}
 
 	/**
