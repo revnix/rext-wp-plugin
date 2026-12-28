@@ -748,6 +748,34 @@ class Test_Rext_AI_Posts extends Rext_AI_Test_Case {
 		$this->assertSame( array( 'trash', 'Taken down', $content ), array( $this->row()['post_status'], $this->row()['post_excerpt'], $this->row()['post_content'] ) );
 	}
 
+	public function test_a_save_without_a_status_before_the_trash_is_no_trouble() {
+		$this->store_fields( array( 'post_status' => 'publish' ) );
+		$content = $this->row()['post_content'];
+		$note    = function ( $post_id ) use ( &$note, $content ) {
+			remove_action( 'wp_trash_post', $note );
+			kses_remove_filters();
+			// Allowed: WordPress fills in the status itself.
+			wp_insert_post(
+				wp_slash(
+					array(
+						'ID'           => $post_id,
+						'post_title'   => 'Worm bins',
+						'post_excerpt' => 'Taken down',
+						'post_content' => $content,
+					)
+				)
+			);
+			kses_init_filters();
+		};
+		add_action( 'wp_trash_post', $note );
+
+		$this->trash();
+		$this->assertSame( 'trash', $this->row()['post_status'] );
+		$this->restore();
+
+		$this->assertSame( array( 'publish', 'Taken down', $content ), array( $this->row()['post_status'], $this->row()['post_excerpt'], $this->row()['post_content'] ) );
+	}
+
 	public function test_the_sites_own_filters_have_the_last_word_at_the_trash() {
 		$this->store_fields( array( 'post_status' => 'publish' ) );
 		$seen = array();

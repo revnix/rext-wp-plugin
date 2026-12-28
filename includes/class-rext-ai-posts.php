@@ -417,7 +417,7 @@ class Rext_AI_Posts {
 				return $fields;
 			}
 			// Or this one before it, as when WordPress says that a post is about to go to the trash.
-			if ( isset( $update_data['post_status'] ) && $asked['post_status'] !== $update_data['post_status'] ) {
+			if ( isset( $update_data['post_status'] ) && ( $asked['post_status'] ?? '' ) !== $update_data['post_status'] ) {
 				return $fields;
 			}
 			remove_filter( 'wp_insert_post_data', $keep, PHP_INT_MIN );
