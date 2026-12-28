@@ -353,7 +353,7 @@ class Test_Rext_AI_Other_Copies extends WP_UnitTestCase {
 		$this->copy_ours( 'ai', '1.2.0', '/content/mu-plugins/' );
 		file_put_contents( self::$dir . '/content/mu-plugins/load.php', "<?php\nrequire __DIR__ . '/ai/class-rext-ai.php';" );
 
-		$this->assertStringContainsString( '"ai"', self::request( array( array( 'activate', self::OURS ) ) )['refused'] );
+		$this->assertStringContainsString( '&quot;ai&quot;', self::request( array( array( 'activate', self::OURS ) ) )['refused'] );
 	}
 
 	public function test_deleting_the_older_copy_keeps_the_data() {
@@ -374,7 +374,10 @@ class Test_Rext_AI_Other_Copies extends WP_UnitTestCase {
 		$this->copy_ours( 'rext-ai-publisher' );
 		$this->activate_in_database( array( self::OURS ) );
 
-		$this->assert_data( self::request( array( array( 'uninstall', self::OTHER ) ) ) );
+		$has = self::request( array( array( 'uninstall', self::OTHER ) ) );
+
+		$this->assertSame( '', $has['refused'] );
+		$this->assert_data( $has );
 	}
 
 	public function test_the_older_copy_is_not_deleted_when_its_uninstall_file_cannot_be_removed() {
