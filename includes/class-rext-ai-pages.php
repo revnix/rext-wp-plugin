@@ -154,15 +154,7 @@ class Rext_AI_Pages {
 		}
 
 		$title = get_post( $page_id )->post_title;
-		rext_ai()->posts->keep_stored_fields(
-			array(
-				'ID'          => $page_id,
-				'post_status' => 'trash',
-			),
-			function () use ( $page_id ) {
-				return wp_trash_post( $page_id );
-			}
-		);
+		rext_ai()->posts->trash( $page_id );
 
 		// Another plugin can step in, and WordPress doesn't say so.
 		if ( 'trash' !== get_post_status( $page_id ) ) {
