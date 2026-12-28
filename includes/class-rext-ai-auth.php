@@ -49,10 +49,18 @@ class Rext_AI_Auth {
 	private $counted;
 
 	/**
+	 * The requests whose key or signature the log has a line about
+	 *
+	 * @var SplObjectStorage
+	 */
+	private $reported;
+
+	/**
 	 * Constructor
 	 */
 	public function __construct() {
-		$this->counted = new SplObjectStorage();
+		$this->counted  = new SplObjectStorage();
+		$this->reported = new SplObjectStorage();
 	}
 
 	/**
@@ -64,7 +72,7 @@ class Rext_AI_Auth {
 	public function authenticate( $request ) {
 		// Check if plugin is enabled.
 		if ( ! get_option( 'rext_ai_enabled', true ) ) {
-			Rext_AI_Logger::warning( 'Authentication attempt while plugin disabled' );
+			$this->warn( 'Authentication attempt while plugin disabled' );
 			return new WP_Error(
 				'rext_ai_disabled',
 				__( 'Rext AI integration is currently disabled.', 'rext-ai-publisher' ),
@@ -76,7 +84,7 @@ class Rext_AI_Auth {
 		$api_key = $this->get_api_key_from_request( $request );
 
 		if ( empty( $api_key ) ) {
-			Rext_AI_Logger::warning( 'Authentication failed: No API key provided' );
+			$this->warn( 'Authentication failed: No API key provided' );
 			return new WP_Error(
 				'rext_ai_missing_key',
 				__( 'API key is required.', 'rext-ai-publisher' ),
@@ -86,7 +94,8 @@ class Rext_AI_Auth {
 
 		// Validate API key.
 		if ( ! $this->validate_api_key( $api_key ) ) {
-			Rext_AI_Logger::warning(
+			$this->report(
+				$request,
 				'Authentication failed: Invalid API key',
 				array(
 					'key_prefix' => substr( $api_key, 0, 10 ) . '...',
@@ -120,8 +129,47 @@ class Rext_AI_Auth {
 		// Update last connected timestamp.
 		update_option( 'rext_ai_last_connected', current_time( 'mysql' ) );
 
-		Rext_AI_Logger::debug( 'Authentication successful' );
+		if ( ! $this->is_asked_for_allow_header() ) {
+			Rext_AI_Logger::debug( 'Authentication successful' );
+		}
 		return true;
+	}
+
+	/**
+	 * Check whether WordPress only asks which methods a request could use
+	 *
+	 * It does so once an answer is there, for each method of the route, to fill the Allow header.
+	 *
+	 * @return bool
+	 */
+	private function is_asked_for_allow_header() {
+		return (bool) doing_filter( 'rest_post_dispatch' );
+	}
+
+	/**
+	 * Log that a request was refused, not that one could have been
+	 *
+	 * @param string $message The log message.
+	 * @param array  $data    Optional additional data.
+	 */
+	private function warn( $message, $data = array() ) {
+		if ( ! $this->is_asked_for_allow_header() ) {
+			Rext_AI_Logger::warning( $message, $data );
+		}
+	}
+
+	/**
+	 * Log a wrong key or signature, once for a request and whatever it asks for
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @param string          $message The log message.
+	 * @param array           $data    Optional additional data.
+	 */
+	private function report( $request, $message, $data = array() ) {
+		if ( ! isset( $this->reported[ $request ] ) ) {
+			$this->reported[ $request ] = true;
+			Rext_AI_Logger::warning( $message, $data );
+		}
 	}
 
 	/**
@@ -174,7 +222,7 @@ class Rext_AI_Auth {
 		$window = $this->get_rate_window();
 
 		if ( $window['count'] >= $this->rate_limit ) {
-			Rext_AI_Logger::warning(
+			$this->warn(
 				'Rate limit exceeded',
 				array(
 					'ip'       => $this->get_client_ip(),
@@ -264,7 +312,8 @@ class Rext_AI_Auth {
 		$current_time  = time();
 
 		if ( abs( $current_time - $timestamp_int ) > $this->signature_tolerance ) {
-			Rext_AI_Logger::warning(
+			$this->report(
+				$request,
 				'Request signature timestamp expired',
 				array(
 					'timestamp'  => $timestamp,
@@ -288,7 +337,7 @@ class Rext_AI_Auth {
 
 		// Verify signature.
 		if ( ! hash_equals( $expected_signature, $signature ) ) {
-			Rext_AI_Logger::warning( 'Invalid request signature' );
+			$this->report( $request, 'Invalid request signature' );
 			return new WP_Error(
 				'rext_ai_invalid_signature',
 				__( 'Invalid request signature.', 'rext-ai-publisher' ),
@@ -391,7 +440,7 @@ class Rext_AI_Auth {
 
 			// Then check permission.
 			if ( ! $this->has_permission( $permission ) ) {
-				Rext_AI_Logger::warning(
+				$this->warn(
 					'Permission denied',
 					array(
 						'permission' => $permission,
