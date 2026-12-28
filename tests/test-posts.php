@@ -562,6 +562,22 @@ class Test_Rext_AI_Posts extends Rext_AI_Test_Case {
 		$this->assertSame( 'new source', $this->row()['post_content_filtered'] );
 	}
 
+	public function test_the_text_stays_when_the_sites_own_code_changes_the_status() {
+		$this->store_fields( array( 'post_status' => 'draft' ) );
+		$content = $this->row()['post_content'];
+		// As a site does where somebody has to look at each post first.
+		add_filter(
+			'status_save_pre',
+			function () {
+				return 'pending';
+			}
+		);
+
+		$this->update( array( 'status' => 'publish' ) );
+
+		$this->assertSame( array( 'pending', $content ), array( $this->row()['post_status'], $this->row()['post_content'] ) );
+	}
+
 	public function test_what_the_sites_own_code_saves_on_the_way_is_left_alone() {
 		$other  = self::factory()->post->create( array( 'post_title' => 'Another post' ) );
 		$before = function ( $is_empty ) use ( $other, &$before ) {
@@ -618,5 +634,170 @@ class Test_Rext_AI_Posts extends Rext_AI_Test_Case {
 		$this->assertSame( $this->post_id, $revision->post_parent );
 		$this->assertSame( 'inherit', $revision->post_status );
 		$this->assertSame( $this->post_id . '-revision-v1', $revision->post_name );
+	}
+
+	// ========== The trash ==========
+
+	/**
+	 * Send a delete and check that it was taken.
+	 *
+	 * @param array|null $body Fields.
+	 */
+	private function trash( $body = null ) {
+		$this->set_permission( 'delete_posts', true );
+		$response = $this->call( 'DELETE', '/posts/' . $this->post_id, $body );
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		clean_post_cache( $this->post_id );
+	}
+
+	/**
+	 * Restore the post as an administrator does.
+	 */
+	private function restore() {
+		$chief = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		if ( is_multisite() ) {
+			grant_super_admin( $chief );
+		}
+		wp_set_current_user( $chief );
+		add_filter( 'wp_untrash_post_status', 'wp_untrash_post_set_previous_status', 10, 3 );
+		$this->assertNotEmpty( wp_untrash_post( $this->post_id ) );
+		wp_set_current_user( 0 );
+		clean_post_cache( $this->post_id );
+	}
+
+	/**
+	 * @dataProvider data_posts_to_trash
+	 *
+	 * @param array $fields The post's fields.
+	 */
+	public function test_a_trashed_post_is_restored_as_it_was( $fields ) {
+		$this->store_fields(
+			$fields + array(
+				// WordPress takes the password of a private post away when it restores it.
+				'post_password' => 'private' === $fields['post_status'] ? '' : 'secret',
+				'post_author'   => $this->maya,
+				'post_title'    => 'C:\\bins <script>1</script> "a" \\\\ b',
+				'post_excerpt'  => 'D:\\worms & <iframe src="https://example.org/e"></iframe> \\\'',
+				'post_content'  => '<iframe src="https://example.org/video"></iframe><script>let a = "\\\\n";</script>' .
+					'<form action="/send"><input name="q" value="\\d+"></form><p onclick="go()">C:\\new\\table</p>',
+			)
+		);
+		// WordPress gives a draft without a date one when it goes to the trash.
+		$changing = array_merge(
+			array( 'post_modified', 'post_modified_gmt' ),
+			isset( $fields['post_date_gmt'] ) && '0000-00-00 00:00:00' === $fields['post_date_gmt'] ? array( 'post_date', 'post_date_gmt' ) : array()
+		);
+		$before   = $this->row( $changing );
+
+		$this->trash();
+
+		$this->assertSame(
+			array_merge(
+				$before,
+				array(
+					'post_status' => 'trash',
+					'post_name'   => 'worms-at-home__trashed',
+				)
+			),
+			$this->row( $changing )
+		);
+
+		$this->restore();
+
+		$this->assertSame( $before, $this->row( $changing ) );
+	}
+
+	/**
+	 * Posts in each status but the trash.
+	 *
+	 * @return array[]
+	 */
+	public function data_posts_to_trash() {
+		return array_diff_key( $this->data_posts(), array_flip( array( 'a post in the trash', 'a draft page' ) ) );
+	}
+
+	public function test_the_comments_go_to_the_trash_with_the_post_and_come_back() {
+		$comment = self::factory()->comment->create( array( 'comment_post_ID' => $this->post_id ) );
+
+		$this->trash();
+		$this->assertSame( 'post-trashed', get_comment( $comment )->comment_approved );
+
+		$this->restore();
+		$this->assertSame( '1', get_comment( $comment )->comment_approved );
+	}
+
+	public function test_what_the_sites_own_code_saves_before_the_trash_stays_and_so_does_the_text() {
+		$this->store_fields( array( 'post_status' => 'publish' ) );
+		$content = $this->row()['post_content'];
+		$note    = function ( $post_id ) use ( &$note ) {
+			remove_action( 'wp_trash_post', $note );
+			// As code that may save the text unfiltered does.
+			kses_remove_filters();
+			wp_update_post(
+				array(
+					'ID'           => $post_id,
+					'post_excerpt' => 'Taken down',
+				)
+			);
+			kses_init_filters();
+		};
+		add_action( 'wp_trash_post', $note );
+
+		$this->trash();
+
+		$this->assertSame( array( 'trash', 'Taken down', $content ), array( $this->row()['post_status'], $this->row()['post_excerpt'], $this->row()['post_content'] ) );
+	}
+
+	public function test_a_save_without_a_status_before_the_trash_is_no_trouble() {
+		$this->store_fields( array( 'post_status' => 'publish' ) );
+		$content = $this->row()['post_content'];
+		$note    = function ( $post_id ) use ( &$note, $content ) {
+			remove_action( 'wp_trash_post', $note );
+			kses_remove_filters();
+			// Allowed: WordPress fills in the status itself.
+			wp_insert_post(
+				wp_slash(
+					array(
+						'ID'           => $post_id,
+						'post_title'   => 'Worm bins',
+						'post_excerpt' => 'Taken down',
+						'post_content' => $content,
+					)
+				)
+			);
+			kses_init_filters();
+		};
+		add_action( 'wp_trash_post', $note );
+
+		$this->trash();
+		$this->assertSame( 'trash', $this->row()['post_status'] );
+		$this->restore();
+
+		$this->assertSame( array( 'publish', 'Taken down', $content ), array( $this->row()['post_status'], $this->row()['post_excerpt'], $this->row()['post_content'] ) );
+	}
+
+	public function test_the_sites_own_filters_have_the_last_word_at_the_trash() {
+		$this->store_fields( array( 'post_status' => 'publish' ) );
+		$seen = array();
+		add_filter(
+			'wp_insert_post_data',
+			function ( $fields ) use ( &$seen ) {
+				$seen[]               = wp_unslash( $fields['post_content'] );
+				$fields['menu_order'] = 9;
+				return $fields;
+			}
+		);
+		$content = $this->row()['post_content'];
+
+		$this->trash();
+
+		$this->assertSame( $content, $seen[0] );
+		$this->assertSame( '9', $this->row()['menu_order'] );
+	}
+
+	public function test_a_delete_for_good_leaves_nothing() {
+		$this->trash( array( 'force' => true ) );
+
+		$this->assertNull( get_post( $this->post_id ) );
 	}
 }

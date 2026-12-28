@@ -411,9 +411,13 @@ class Rext_AI_Posts {
 	 * @return mixed What the save returns.
 	 */
 	public function keep_stored_fields( $update_data, $save ) {
-		$keep = function ( $fields, $postarr ) use ( &$keep, $update_data ) {
+		$keep = function ( $fields, $postarr, $asked ) use ( &$keep, $update_data ) {
 			// A site's own code can save another post on the way, or this one again after it.
 			if ( (int) $postarr['ID'] !== $update_data['ID'] ) {
+				return $fields;
+			}
+			// Or this one before it, as when WordPress says that a post is about to go to the trash.
+			if ( isset( $update_data['post_status'] ) && ( $asked['post_status'] ?? '' ) !== $update_data['post_status'] ) {
 				return $fields;
 			}
 			remove_filter( 'wp_insert_post_data', $keep, PHP_INT_MIN );
@@ -430,12 +434,30 @@ class Rext_AI_Posts {
 		};
 
 		// Before the site's own filters, which have the last word as in any other save.
-		add_filter( 'wp_insert_post_data', $keep, PHP_INT_MIN, 2 );
+		add_filter( 'wp_insert_post_data', $keep, PHP_INT_MIN, 3 );
 		try {
 			return $save();
 		} finally {
 			remove_filter( 'wp_insert_post_data', $keep, PHP_INT_MIN );
 		}
+	}
+
+	/**
+	 * Move a post or a page to the trash as WordPress does, with its text and other fields as they are stored
+	 *
+	 * @param int $post_id The post ID.
+	 * @return mixed What wp_trash_post() returns.
+	 */
+	public function trash( $post_id ) {
+		return $this->keep_stored_fields(
+			array(
+				'ID'          => (int) $post_id,
+				'post_status' => 'trash',
+			),
+			function () use ( $post_id ) {
+				return wp_trash_post( $post_id );
+			}
+		);
 	}
 
 	/**
@@ -526,7 +548,7 @@ class Rext_AI_Posts {
 		if ( $force ) {
 			$result = wp_delete_post( $post_id, true );
 		} else {
-			$result = wp_trash_post( $post_id );
+			$result = $this->trash( $post_id );
 		}
 
 		if ( ! $result ) {
