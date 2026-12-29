@@ -468,22 +468,31 @@ class Rext_AI_Pages {
 	/**
 	 * Get a page's status, address, content id, version and when it was last saved
 	 *
+	 * One in the trash is told as that: it can come back, a deleted one can't. One that is scheduled says when.
+	 *
 	 * @param int $page_id The page ID.
-	 * @return array|WP_Error Page data on success, WP_Error when it isn't a page or is in the trash.
+	 * @return array|WP_Error Page data on success, WP_Error when it isn't a page.
 	 */
 	public function get_page( $page_id ) {
 		$page = $page_id > 0 ? get_post( $page_id ) : null;
-		if ( ! $page || 'page' !== $page->post_type || 'trash' === $page->post_status ) {
+		if ( ! $page || 'page' !== $page->post_type ) {
 			return $this->not_found();
 		}
 
-		return array(
+		$answer = array(
 			'id'              => $page->ID,
 			'status'          => $page->post_status,
 			'link'            => get_permalink( $page ),
 			'post_type'       => 'page',
 			'rext_content_id' => (string) get_post_meta( $page->ID, self::CONTENT_ID_META, true ),
 		) + $this->read_state( $page->ID );
+
+		if ( 'future' === $page->post_status ) {
+			// By the name and in the form of WordPress's own API.
+			$answer['date_gmt'] = str_replace( ' ', 'T', $page->post_date_gmt );
+		}
+
+		return $answer;
 	}
 
 	/**

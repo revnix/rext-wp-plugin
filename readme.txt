@@ -123,7 +123,7 @@ Go to **Rext AI > Activity Log** to see all API activity. You can filter by leve
 * Rext AI can tell that you worked on its draft since it last read it, and then leaves the draft as it is instead of writing over your work
 * When Rext AI sends a new page again because the answer to the first try was lost, no second draft is made
 * New permission "Allow Rext AI to save pages", off by default. While it is off, Rext AI can't create, update or trash a page. Posts work as before
-* The API reports that pages are supported, that they are protected this way and whether the site allows them, and gives a page's status, its address and when it was last saved
+* The API reports that pages are supported, that they are protected this way and whether the site allows them, and gives a page's status, its address and when it was last saved. It tells a page in the trash from a deleted one, and says when a scheduled page goes live
 * Rext AI can change the author of a post it updates, to a user of your site who can write posts. A post keeps its author when Rext AI names none, or one your site doesn't have
 * Rext AI can take the categories away from a post it updates. WordPress then files the post under your default category
 * An update changes only what Rext AI sends. Everything else of the post stays exactly as it is, such as an embed or a script you added to its text. Before, any update could remove those
