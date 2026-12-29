@@ -613,9 +613,43 @@ class Test_Rext_AI_Pages extends Rext_AI_Test_Case {
 		$this->assertSame( '', $answer['rext_content_id'] );
 	}
 
+	public function test_a_page_in_the_trash_is_told_as_that_until_it_is_deleted() {
+		$page_id = $this->create()->ID;
+		wp_trash_post( $page_id );
+
+		$response = $this->call( 'GET', '/pages/' . $page_id );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'trash', $response->get_data()['status'] );
+		$this->assertSame( $page_id, $response->get_data()['id'] );
+
+		wp_untrash_post( $page_id );
+		$this->assertSame( 'draft', $this->call( 'GET', '/pages/' . $page_id )->get_data()['status'] );
+		wp_delete_post( $page_id, true );
+		$this->assertSame( 404, $this->call( 'GET', '/pages/' . $page_id )->get_status() );
+	}
+
+	public function test_a_scheduled_page_says_when_it_goes_live_and_no_other_does() {
+		update_option( 'timezone_string', 'Asia/Karachi' );
+		$next    = (int) gmdate( 'Y' ) + 1;
+		$page_id = $this->create()->ID;
+		$this->assertArrayNotHasKey( 'date_gmt', $this->call( 'GET', '/pages/' . $page_id )->get_data() );
+
+		wp_update_post(
+			array(
+				'ID'          => $page_id,
+				'post_status' => 'future',
+				'edit_date'   => true,
+				'post_date'   => "$next-01-14 14:00:00",
+			)
+		);
+		$answer = $this->call( 'GET', '/pages/' . $page_id )->get_data();
+
+		$this->assertSame( 'future', $answer['status'] );
+		$this->assertSame( "$next-01-14T09:00:00", $answer['date_gmt'] );
+	}
+
 	public function test_what_is_not_a_page_is_not_found() {
-		$trashed = $this->create()->ID;
-		wp_trash_post( $trashed );
 		$deleted = $this->create()->ID;
 		wp_delete_post( $deleted, true );
 		$page = $this->create()->ID;
@@ -630,7 +664,7 @@ class Test_Rext_AI_Pages extends Rext_AI_Test_Case {
 
 		// WordPress's get_post( 0 ) gives the current post.
 		$GLOBALS['post'] = get_post( $page );
-		$ids             = array( $trashed, $deleted, reset( $revisions )->ID, $post, $this->image(), 0, 999999 );
+		$ids             = array( $deleted, reset( $revisions )->ID, $post, $this->image(), 0, 999999 );
 		foreach ( $ids as $id ) {
 			$response = $this->call( 'GET', '/pages/' . $id );
 			$this->assertSame( 404, $response->get_status(), "ID $id" );
