@@ -467,7 +467,8 @@ class Rext_AI_JSON_LD {
 	 *
 	 * Only for a post everyone can read: private, scheduled, draft, previewed and password-protected
 	 * posts get nothing, whoever is looking. Nor does a copy that somebody made of a page of Rext AI's: the
-	 * plugins that copy a page copy what is stored with it, and two pages would say that they are the same.
+	 * plugins that copy a page copy what is stored with it, its id too, and two pages would say that they are
+	 * the same. A page without that id prints what it has, such as an Article from before pages had their own.
 	 */
 	public function print_script() {
 		if ( ! is_singular() || is_preview() || is_feed() || is_embed() ) {
@@ -482,7 +483,8 @@ class Rext_AI_JSON_LD {
 			return;
 		}
 
-		if ( 'page' === $post->post_type && (string) get_post_meta( $post->ID, Rext_AI_Pages::PAGE_ID_META, true ) !== (string) $post->ID ) {
+		$made_as = (string) get_post_meta( $post->ID, Rext_AI_Pages::PAGE_ID_META, true );
+		if ( '' !== $made_as && (string) $post->ID !== $made_as ) {
 			return;
 		}
 

@@ -394,6 +394,30 @@ class Test_Rext_AI_Page_JSON_LD extends Rext_AI_Test_Case {
 		$this->assertSame( $this->service(), $this->stored( $copy ) );
 
 		$this->assertSame( array(), $this->printed( $copy ) );
+		// The page itself prints it, whatever copies there are.
+		wp_publish_post( $this->page_id );
+		$this->assertCount( 1, $this->printed( $this->page_id ) );
+	}
+
+	public function test_a_page_from_before_goes_on_printing_the_article_it_has() {
+		// PUT /posts/{id} took an Article for any page once, and stored no page id with it.
+		$article = array(
+			'@context' => 'https://schema.org',
+			'@type'    => 'Article',
+			'headline' => 'About us',
+		);
+		$page_id = self::factory()->post->create(
+			array(
+				'post_type'   => 'page',
+				'post_status' => 'publish',
+			)
+		);
+		update_post_meta( $page_id, self::META_KEY, $article );
+
+		$scripts = $this->printed( $page_id );
+
+		$this->assertCount( 1, $scripts );
+		$this->assertSame( $article, json_decode( $scripts[0], true ) );
 	}
 
 	public function test_nothing_is_printed_while_an_seo_plugin_is_active() {
