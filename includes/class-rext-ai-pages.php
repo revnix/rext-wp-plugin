@@ -75,14 +75,15 @@ class Rext_AI_Pages {
 	 *
 	 * Takes the fields a create takes, and changes only those it is sent. The content id has to be the
 	 * page's own. With if_version, the page has to be as it was when an answer gave that version:
-	 * somebody may have worked on it in WordPress since.
+	 * somebody may have worked on it in WordPress since. The structured data is no part of the version.
 	 *
-	 * @param int        $page_id The page ID.
-	 * @param array|null $data    Page data from the API request.
+	 * @param int         $page_id The page ID.
+	 * @param array|null  $data    Page data from the API request.
+	 * @param string|null $json_ld The json_ld field's JSON text as sent, or null when it wasn't sent.
 	 * @return array|WP_Error Page data on success, WP_Error on failure.
 	 * @throws RuntimeException Only one of another plugin's.
 	 */
-	public function update_page( $page_id, $data ) {
+	public function update_page( $page_id, $data, $json_ld = null ) {
 		$data = is_array( $data ) ? $data : array();
 		if ( ! $this->is_page( $page_id ) ) {
 			return $this->not_found();
@@ -99,6 +100,27 @@ class Rext_AI_Pages {
 		$unchanged = $this->check_version( $page_id, $data );
 		if ( is_wp_error( $unchanged ) ) {
 			return $unchanged;
+		}
+
+		// Checked before anything is written, so a refused one leaves the page as it was.
+		$markup = null;
+		if ( null !== $json_ld ) {
+			$markup = Rext_AI_JSON_LD::parse( $json_ld, true );
+			if ( is_wp_error( $markup ) ) {
+				Rext_AI_Logger::warning(
+					'Structured data refused',
+					array(
+						'post_id' => $page_id,
+						'reason'  => $markup->get_error_data()['reason'],
+					)
+				);
+				return $markup;
+			}
+
+			// Sent alone, it only touches post meta: the page isn't saved again, so its date and its text stay.
+			if ( array() === $fields ) {
+				return $this->save_json_ld( $page_id, $markup );
+			}
 		}
 
 		// And once more where WordPress is about to write: somebody may save the page in between.
@@ -129,8 +151,26 @@ class Rext_AI_Pages {
 		} finally {
 			remove_action( 'pre_post_update', $look, PHP_INT_MAX );
 		}
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
 
-		return is_wp_error( $result ) ? $result : $this->describe( $page_id );
+		return null === $json_ld ? $this->describe( $page_id ) : $this->save_json_ld( $page_id, $markup );
+	}
+
+	/**
+	 * Save a page's structured data and nothing else of the page
+	 *
+	 * @param int        $page_id The page ID.
+	 * @param array|null $markup  The checked object, or null to delete the stored one.
+	 * @return array|WP_Error Page data on success, WP_Error on failure.
+	 */
+	private function save_json_ld( $page_id, $markup ) {
+		$saved = rext_ai()->posts->save_json_ld( $page_id, $markup );
+
+		return is_wp_error( $saved )
+			? $saved
+			: $this->describe( $page_id ) + array( 'json_ld' => null === $markup ? 'deleted' : 'stored' );
 	}
 
 	/**

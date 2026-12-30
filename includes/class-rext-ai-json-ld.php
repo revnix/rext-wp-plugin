@@ -2,7 +2,8 @@
 /**
  * Rext AI JSON-LD Class
  *
- * Checks, stores and prints the Article structured data Rext AI sends for a post.
+ * Checks, stores and prints the structured data Rext AI sends: an Article for a post, and for a page that
+ * Rext AI created a Service or a kind of LocalBusiness.
  *
  * What is sent ends up in a script in the head of a public page, so it is never printed as
  * sent: it is decoded, checked key by key against a fixed list, stored as an array, and encoded
@@ -20,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Class Rext_AI_JSON_LD
  *
- * Manages the json_ld field of a post.
+ * Manages the json_ld field of a post or a page.
  */
 class Rext_AI_JSON_LD {
 
@@ -45,12 +46,43 @@ class Rext_AI_JSON_LD {
 	const MAX_SAME_AS = 5;
 
 	/**
+	 * Most areas in areaServed.
+	 */
+	const MAX_AREAS = 50;
+
+	/**
+	 * The types a business may have on a page, beside Service. All of them take the keys of LocalBusiness.
+	 */
+	const BUSINESS_TYPES = array(
+		'LocalBusiness',
+		'Electrician',
+		'Plumber',
+		'HVACBusiness',
+		'RoofingContractor',
+		'GeneralContractor',
+		'HousePainter',
+		'Locksmith',
+		'MovingCompany',
+		'HomeAndConstructionBusiness',
+		'ProfessionalService',
+		'LegalService',
+		'AccountingService',
+		'FinancialService',
+		'MedicalBusiness',
+		'Dentist',
+		'HealthAndBeautyBusiness',
+		'AutomotiveBusiness',
+		'FoodEstablishment',
+		'Store',
+	);
+
+	/**
 	 * The keys each type may hold, with the kind of value each one takes.
 	 *
 	 * @var array
 	 */
 	private static $types = array(
-		'Article' => array(
+		'Article'       => array(
 			'@context'         => 'context',
 			'@type'            => 'type',
 			'@id'              => 'address',
@@ -63,13 +95,13 @@ class Rext_AI_JSON_LD {
 			'image'            => 'address_or_list',
 			'description'      => 'text',
 		),
-		'WebPage' => array(
+		'WebPage'       => array(
 			'@type'        => 'type',
 			'@id'          => 'address',
 			'reviewedBy'   => 'Person',
 			'lastReviewed' => 'text',
 		),
-		'Person'  => array(
+		'Person'        => array(
 			'@type'           => 'type',
 			'name'            => 'text',
 			'url'             => 'address',
@@ -77,6 +109,43 @@ class Rext_AI_JSON_LD {
 			'jobTitle'        => 'text',
 			'sameAs'          => 'same_as',
 			'image'           => 'address',
+		),
+		// Of a page. It is a draft while Rext AI may write to it, so its address isn't final and there is
+		// no url. Nobody is named, and nothing is said of ratings or reviews.
+		'Service'       => array(
+			'@context'    => 'context',
+			'@type'       => 'type',
+			'@id'         => 'address',
+			'name'        => 'text',
+			'description' => 'text',
+			'provider'    => 'Organization',
+			'areaServed'  => 'areas',
+		),
+		'LocalBusiness' => array(
+			'@context'    => 'context',
+			'@type'       => 'type',
+			'@id'         => 'address',
+			'name'        => 'text',
+			'description' => 'text',
+			'address'     => 'PostalAddress',
+			'telephone'   => 'text',
+			'areaServed'  => 'areas',
+		),
+		'Organization'  => array(
+			'@type' => 'type',
+			'name'  => 'text',
+			'url'   => 'address',
+		),
+		'PostalAddress' => array(
+			'@type'           => 'type',
+			'streetAddress'   => 'text',
+			'addressLocality' => 'text',
+			'postalCode'      => 'text',
+			'addressCountry'  => 'text',
+		),
+		'Place'         => array(
+			'@type' => 'type',
+			'name'  => 'text',
 		),
 	);
 
@@ -173,11 +242,12 @@ class Rext_AI_JSON_LD {
 	/**
 	 * Check a json_ld value.
 	 *
-	 * @param string $json The value's JSON text, as sent.
-	 * @return array|null|WP_Error The checked Article, null when the value is null (delete), or
+	 * @param string $json    The value's JSON text, as sent.
+	 * @param bool   $is_page Whether it is for a page: that takes no Article, and a post nothing else.
+	 * @return array|null|WP_Error The checked object, null when the value is null (delete), or
 	 *                             WP_Error when it is refused.
 	 */
-	public static function parse( $json ) {
+	public static function parse( $json, $is_page = false ) {
 		if ( 'null' === $json ) {
 			return null;
 		}
@@ -186,18 +256,30 @@ class Rext_AI_JSON_LD {
 			return self::refuse( sprintf( 'json_ld is over %d bytes', self::MAX_BYTES ) );
 		}
 
-		return self::clean( json_decode( $json ), 'Article', 'json_ld' );
+		$value = json_decode( $json );
+		if ( ! $is_page ) {
+			return self::clean( $value, 'Article', 'json_ld' );
+		}
+
+		$type = $value instanceof stdClass && isset( $value->{'@type'} ) ? $value->{'@type'} : 'Service';
+		if ( in_array( $type, self::BUSINESS_TYPES, true ) ) {
+			return self::clean( $value, $type, 'json_ld', 'LocalBusiness' );
+		}
+
+		return self::clean( $value, 'Service', 'json_ld' );
 	}
 
 	/**
 	 * Check a decoded object against the keys its type may hold.
 	 *
-	 * @param mixed  $value Value decoded with objects as stdClass.
-	 * @param string $type  Type it must be: Article, WebPage or Person.
-	 * @param string $path  Where the value stands, for the reason of a refusal.
+	 * @param mixed       $value   Value decoded with objects as stdClass.
+	 * @param string      $type    Type it must be.
+	 * @param string      $path    Where the value stands, for the reason of a refusal.
+	 * @param string|null $keys_of The type whose keys it may hold, when that isn't its own.
 	 * @return array|WP_Error The checked object as an array, or WP_Error.
 	 */
-	public static function clean( $value, $type, $path ) {
+	public static function clean( $value, $type, $path, $keys_of = null ) {
+		$keys = self::$types[ null === $keys_of ? $type : $keys_of ];
 		if ( ! $value instanceof stdClass ) {
 			return self::refuse( $path . ' must be an object' );
 		}
@@ -208,11 +290,11 @@ class Rext_AI_JSON_LD {
 		$clean = array();
 		foreach ( get_object_vars( $value ) as $key => $item ) {
 			$key = (string) $key;
-			if ( ! isset( self::$types[ $type ][ $key ] ) ) {
+			if ( ! isset( $keys[ $key ] ) ) {
 				return self::refuse( sprintf( '%s holds a key that is not allowed: %s', $path, mb_substr( sanitize_text_field( $key ), 0, 50 ) ) );
 			}
 
-			$item = self::clean_value( $item, self::$types[ $type ][ $key ], $path . '.' . $key );
+			$item = self::clean_value( $item, $keys[ $key ], $path . '.' . $key );
 			if ( is_wp_error( $item ) ) {
 				return $item;
 			}
@@ -267,9 +349,39 @@ class Rext_AI_JSON_LD {
 				}
 				return self::clean_addresses( $value, $path );
 
+			case 'areas':
+				return self::clean_areas( $value, $path );
+
 			default:
 				return self::clean( $value, $kind, $path );
 		}
+	}
+
+	/**
+	 * Check areaServed: the name of a country, or a list of places.
+	 *
+	 * @param mixed  $value Decoded value.
+	 * @param string $path  Where it stands.
+	 * @return array|string|WP_Error The value, or WP_Error.
+	 */
+	private static function clean_areas( $value, $path ) {
+		if ( is_string( $value ) ) {
+			return self::clean_value( $value, 'text', $path );
+		}
+		if ( ! is_array( $value ) || array() === $value || count( $value ) > self::MAX_AREAS ) {
+			return self::refuse( sprintf( '%s must be a country\'s name or a list of 1 to %d places', $path, self::MAX_AREAS ) );
+		}
+
+		$places = array();
+		foreach ( $value as $at => $place ) {
+			$place = self::clean( $place, 'Place', $path . '[' . $at . ']' );
+			if ( is_wp_error( $place ) ) {
+				return $place;
+			}
+			$places[] = $place;
+		}
+
+		return $places;
 	}
 
 	/**
@@ -354,7 +466,9 @@ class Rext_AI_JSON_LD {
 	 * Print the stored object in the head of its post's own page.
 	 *
 	 * Only for a post everyone can read: private, scheduled, draft, previewed and password-protected
-	 * posts get nothing, whoever is looking.
+	 * posts get nothing, whoever is looking. Nor does a copy that somebody made of a page of Rext AI's: the
+	 * plugins that copy a page copy what is stored with it, its id too, and two pages would say that they are
+	 * the same. A page without that id prints what it has, such as an Article from before pages had their own.
 	 */
 	public function print_script() {
 		if ( ! is_singular() || is_preview() || is_feed() || is_embed() ) {
@@ -369,12 +483,17 @@ class Rext_AI_JSON_LD {
 			return;
 		}
 
+		$made_as = (string) get_post_meta( $post->ID, Rext_AI_Pages::PAGE_ID_META, true );
+		if ( '' !== $made_as && (string) $post->ID !== $made_as ) {
+			return;
+		}
+
 		$data = get_post_meta( $post->ID, self::META_KEY, true );
 		if ( empty( $data ) || ! is_array( $data ) ) {
 			return;
 		}
 
-		// These print their own Article, and a page must not hold two.
+		// These print structured data of their own, and a page must not say it twice.
 		if ( rext_ai()->seo->has_schema_plugin() ) {
 			return;
 		}

@@ -21,7 +21,7 @@ Seamlessly publish AI-generated content from Rext AI directly to your WordPress 
 * **Draft Pages** - Save pages as drafts for you to check and publish yourself, only when you allow it
 * **Media Support** - Upload images directly or import from URLs
 * **SEO Integration** - Works with Yoast SEO, Rank Math, All in One SEO, and SEOPress
-* **Article Structured Data** - Adds the structured data Rext AI builds for a post to its page, only when no SEO or schema plugin is active
+* **Structured Data** - Adds the structured data Rext AI builds for a post, or for a page it created, to that page's head, only when no SEO or schema plugin is active
 * **Activity Logging** - Track all API activity with detailed logs
 * **Granular Permissions** - Control exactly what actions Rext AI can perform
 
@@ -124,6 +124,7 @@ Go to **Rext AI > Activity Log** to see all API activity. You can filter by leve
 * When Rext AI sends a new page again because the answer to the first try was lost, no second draft is made
 * New permission "Allow Rext AI to save pages", off by default. While it is off, Rext AI can't create, update or trash a page. Posts work as before
 * The API reports that pages are supported, that they are protected this way and whether the site allows them, and gives a page's status, its address and when it was last saved. It tells a page in the trash from a deleted one, and says when a scheduled page goes live
+* Rext AI can send the structured data (JSON-LD) of a page that it created, while the page is a draft: what service the page is about, or what business. The plugin checks it against a fixed list of fields and prints it in the head of that page once you publish it. It holds no address of the page, no person, no rating and no review
 * Rext AI can change the author of a post it updates, to a user of your site who can write posts. A post keeps its author when Rext AI names none, or one your site doesn't have
 * Rext AI can take the categories away from a post it updates. WordPress then files the post under your default category
 * An update changes only what Rext AI sends. Everything else of the post stays exactly as it is, such as an embed or a script you added to its text. Before, any update could remove those

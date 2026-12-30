@@ -571,6 +571,8 @@ class Rext_AI_API {
 					// Only Rext AI's own drafts are changed, and with if_version only while nobody else changed
 					// them. A repeated create finds its page.
 					'page_guards'     => true,
+					// PUT /pages/{id} takes json_ld for a page of Rext AI's.
+					'page_json_ld'    => true,
 				),
 				// PUT /posts/{id} takes json_ld.
 				'article_json_ld'          => true,
@@ -795,8 +797,14 @@ class Rext_AI_API {
 	 */
 	public function handle_update_page( $request ) {
 		$url_params = $request->get_url_params();
+		$data       = $request->get_json_params();
+		$json_ld    = null;
 
-		return $this->page_response( rext_ai()->pages->update_page( intval( $url_params['id'] ), $request->get_json_params() ), 200 );
+		if ( is_array( $data ) && array_key_exists( 'json_ld', $data ) ) {
+			$json_ld = (string) Rext_AI_JSON_LD::get_raw_member( $request->get_body(), 'json_ld' );
+		}
+
+		return $this->page_response( rext_ai()->pages->update_page( intval( $url_params['id'] ), $data, $json_ld ), 200 );
 	}
 
 	/**
@@ -821,12 +829,16 @@ class Rext_AI_API {
 	private function page_response( $result, $status ) {
 		if ( is_wp_error( $result ) ) {
 			$error_data = $result->get_error_data();
+			$more       = $error_data['page'] ?? array();
+			if ( isset( $error_data['reason'] ) ) {
+				$more['reason'] = $error_data['reason'];
+			}
 			return new WP_REST_Response(
 				array(
 					'success' => false,
 					'message' => $result->get_error_message(),
 					'code'    => $result->get_error_code(),
-				) + ( $error_data['page'] ?? array() ),
+				) + $more,
 				$this->get_error_status( $result )
 			);
 		}

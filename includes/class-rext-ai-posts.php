@@ -198,7 +198,7 @@ class Rext_AI_Posts {
 			// WordPress saves a revision's meta on its post, so a revision is no place to store it.
 			$article = wp_is_post_revision( $post_id )
 				? Rext_AI_JSON_LD::refuse( 'the id is a revision, not a post' )
-				: Rext_AI_JSON_LD::parse( $json_ld );
+				: Rext_AI_JSON_LD::parse( $json_ld, $this->belongs_to_a_page( $post_id ) );
 			if ( is_wp_error( $article ) ) {
 				$error_data = $article->get_error_data();
 				Rext_AI_Logger::warning(
@@ -501,10 +501,10 @@ class Rext_AI_Posts {
 	 * Save a post's structured data and nothing else of the post
 	 *
 	 * @param int        $post_id The post ID.
-	 * @param array|null $article The checked Article, or null to delete the stored one.
+	 * @param array|null $article The checked Article, or a page's object, or null to delete the stored one.
 	 * @return array|WP_Error Post data on success, WP_Error on failure.
 	 */
-	private function save_json_ld( $post_id, $article ) {
+	public function save_json_ld( $post_id, $article ) {
 		$saved = Rext_AI_JSON_LD::save( $post_id, $article );
 		if ( is_wp_error( $saved ) ) {
 			return $saved;
